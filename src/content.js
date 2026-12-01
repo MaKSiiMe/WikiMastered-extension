@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sellPlan, addAwayPulls, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sellPlan, packStock, yearDays, setProgress, recordDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -56,10 +56,11 @@
   const OTHER_PULL_STATS_KEY = "wm_pull_stats_v1"; // compteurs de « WikiMasters - Prix moyen collection » (localStorage)
   const AUTO_PULL_WINDOW_MS = 15e3;     // un paquet ouvert moins de 15 s après un clic de src/click.js est « auto »
   const LABS_KEY = "wmLabs";            // fonctions avancées : { on } (src/lib.js, LABS ; panneau)
-  const PACK_SYNC_KEY = "wmPackSync";   // paquets ouverts ailleurs : { from (date d'obtention déjà traitée), at }
-  const PACK_SYNC_MS = 10 * 60e3;       // cherchés toutes les 10 min, ou à l'ouverture de l'onglet Paquets…
-  const PACK_SYNC_MIN_MS = 60e3;        // … au plus une fois par minute
-  const PACK_SETTLE_MS = 90e3;          // une carte plus récente attend : un paquet ouvert ici est noté d'abord
+  const DEALS_KEY = "wmDeals";          // bilan des achats et ventes (recordDeals, src/lib.js)
+  const DEALS_MS = 10 * 60e3;           // enchères relues au plus tard toutes les 10 min, onglet du site ouvert
+  const PACK_READ_KEY = "wmPackRead";   // date de la dernière lecture du profil pour l'alerte, tous onglets
+  const PACK_READ_MS = 45e3;
+  const CUSTOM_SET_KEY = "wmCustomSet"; // ma liste du suivi de collections : un titre par ligne
   const SELL_KEY = "wmSellQueue";       // liste d'attente de vente : { items, paused, nextAt, tries, notes, log }
   const SELL_TICK_MS = 15e3;            // la file est regardée toutes les 15 s…
   const SELL_CHECK_MS = 60e3;           // … mais le marché relu au plus une fois par minute
@@ -1020,6 +1021,7 @@
       const rows = [];
       const titles = {};
       const ids = new Set();
+      let truncated = true; // reste vrai si les 60 pages sont pleines
       for (let page = 0; page < 60; page++) {
         const query = "user_cards?select=id,card_id,count,starred,is_shiny,snapshot_rarity,cards(wikipedia_title,rarity,image_url,hide_image)" +
           `&order=obtained_at.desc,id.asc&limit=1000&offset=${page * 1000}`;
@@ -1042,7 +1044,10 @@
           rows.push(gif ? [...row, gif] : row);
           if (card.wikipedia_title) titles[r.card_id] = String(card.wikipedia_title);
         }
-        if (batch.length < 1000) break;
+        if (batch.length < 1000) {
+          truncated = false;
+          break;
+        }
       }
       // Étiquettes (#63) : les miennes, puis leurs exemplaires étiquette par étiquette (une lecture globale dépasse le
       // délai du serveur, relevé par Toolbox), 3 à la fois. Un échec ne gêne pas la collection.
@@ -1070,7 +1075,7 @@
       } catch (error) {
         tagsError = String((error && error.message) || error);
       }
-      const result = { at: Date.now(), rows, titles, tags, cardTags, tagsError };
+      const result = { at: Date.now(), rows, titles, tags, cardTags, tagsError, truncated };
       await store.set(COLLECTION_KEY, result);
       // Possession exacte : les cartes de la collection sont à nous, les autres non (une carte vendue perd son ✓).
       const mine = new Set(rows.map((r) => r[1]));
@@ -1663,6 +1668,7 @@
     const wallet = await siteFetch(`${location.origin}/api/wikibidous`, { credentials: "include" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const balance = wallet && Number.isFinite(Number(wallet.balance)) ? Number(wallet.balance) : null;
     mineCache = { at: Date.now(), balance, ...myMarketIn(data, me) };
+    if (settings.dealBook !== false) await noteDeals(mineCache);
     return mineCache;
   }
 
@@ -2075,44 +2081,48 @@
   }
   const sellTick = () => locked("wme-sell-run", { ifAvailable: true }, sellNext).catch(() => {});
 
-  // ------------------------------------------------------------------ paquets ouverts ailleurs (téléphone) : seules
-  // les cartes obtenues depuis la dernière fois sont lues, dans la base du site (addAwayPulls, src/lib.js).
-  async function syncAwayPacks(minGap) {
-    if (settings.awayPacks === false) return;
-    const access = await store.get(SUPABASE_KEY, null);
-    if (!access) return;
-    const state = await store.get(PACK_SYNC_KEY, {});
-    if (state.at && Date.now() - state.at < minGap) return;
-    // Première fois : depuis le premier paquet du journal (les cartes d'avant sont dans les compteurs repris), sinon
-    // depuis ce matin.
-    const from = state.from || new Date(pullLog.packs.length ? pullLog.packs[0].at - 60e3 : new Date().setHours(0, 0, 0, 0)).toISOString();
-    await store.set(PACK_SYNC_KEY, { from, at: Date.now() });
-    const { token } = await session(access.base);
-    const rows = [];
-    for (let page = 0; page < 20; page++) {
-      const query = "user_cards?select=card_id,is_shiny,snapshot_rarity,obtained_at,cards(wikipedia_title,rarity)" +
-        `&obtained_at=gt.${encodeURIComponent(from)}&order=obtained_at.asc,id.asc&limit=1000&offset=${page * 1000}`;
-      const response = await fetch(access.base + query, { credentials: "omit", headers: { apikey: access.apikey, authorization: `Bearer ${token}` } });
-      if (!response.ok) return;
-      const batch = await response.json();
-      if (!Array.isArray(batch)) return;
-      rows.push(...batch);
-      if (batch.length < 1000) break;
-    }
-    const settled = rows.filter((r) => r && r.card_id && Date.parse(r.obtained_at) < Date.now() - PACK_SETTLE_MS);
-    if (!settled.length) return;
-    const cards = settled.map((r) => ({ obtained: String(r.obtained_at), id: String(r.card_id),
-      title: String((r.cards && r.cards.wikipedia_title) || r.card_id),
-      rarity: String(r.snapshot_rarity || (r.cards && r.cards.rarity) || "").toUpperCase(), shiny: Boolean(r.is_shiny) }));
-    const stored = await store.get(PULLS_KEY, null);
-    const result = addAwayPulls(stored && Array.isArray(stored.packs) ? stored : pullLog, cards, PULLS_MAX);
-    await store.set(PACK_SYNC_KEY, { from: cards[cards.length - 1].obtained, at: Date.now() });
-    if (!result.added) return;
-    pullLog = result.log;
-    await store.set(PULLS_KEY, pullLog);
-    for (const c of cards) if (!c.shiny) want(c.id, "background", c.rarity);
+  // ------------------------------------------------------------------ bilan, alerte paquets, suivi de collections
+  const noteDeals = (market) => locked("wme-deals", {}, async () => store.set(DEALS_KEY, recordDeals(await store.get(DEALS_KEY, null), market)));
+  async function dealTick() {
+    if (settings.dealBook === false) return;
+    const book = await store.get(DEALS_KEY, null);
+    if (!book || Date.now() - book.read >= DEALS_MS) await readMarketMine(true);
   }
-  const awayTick = (minGap) => locked("wme-pack-sync", { ifAvailable: true }, () => syncAwayPacks(minGap)).catch(() => {});
+
+  // Pastille sur l'icône quand le stock de paquets est plein. Le profil est relu (la même route que le site, toutes les
+  // minutes) : un paquet ouvert sur le téléphone est pris en compte. Sans lecture, pas de pastille.
+  const showPacks = (info) => chrome.runtime.sendMessage({ type: "packs-full", ...info }).catch(() => {});
+  async function packAlertTick() {
+    if (settings.packAlert === false) return;
+    const access = await store.get(SUPABASE_KEY, null);
+    if (!access || Date.now() - (await store.get(PACK_READ_KEY, 0)) < PACK_READ_MS) return;
+    await store.set(PACK_READ_KEY, Date.now());
+    let packs = null;
+    try {
+      const { token } = await session(access.base);
+      const response = await fetch(`${access.base}rpc/get_my_profile`, { method: "POST", credentials: "omit", body: "{}",
+        headers: { apikey: access.apikey, authorization: `Bearer ${token}`, "content-type": "application/json" } });
+      if (response.ok) {
+        const data = await response.json();
+        packs = packStock(Array.isArray(data) ? data[0] : data);
+      }
+    } catch (_) {
+      // profil illisible : pas d'alerte
+    }
+    showPacks(packs ? { full: packs.stock >= packs.cap, stock: packs.stock, cap: packs.cap } : { full: false });
+  }
+  window.addEventListener("pagehide", () => { showPacks({ full: false }); store.set(PACK_READ_KEY, 0); });
+
+  async function panelSets() {
+    const collection = await readCollection(false);
+    const custom = String(await store.get(CUSTOM_SET_KEY, ""));
+    const sets = [{ id: "days", name: "Jours de l'année", titles: yearDays() },
+      { id: "elements", name: "Éléments chimiques", titles: WME_LISTS.elements },
+      { id: "countries", name: "Pays", titles: WME_LISTS.countries },
+      { id: "custom", name: "Ma liste", titles: custom.split("\n") }];
+    const owned = new Set(collection.rows.map((r) => collection.titles[r[1]]).filter(Boolean));
+    return { at: collection.at, truncated: Boolean(collection.truncated), custom, sets: setProgress(sets, owned) };
+  }
 
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
@@ -2459,7 +2469,7 @@
         : message.action === "sellQueueAdd" ? needLab("autoSell").then(() => queueSale(message.item || {})).then((count) => ({ ok: true, count }))
         : message.action === "sellQueueRemove" ? updateQueue((q) => { q.items = q.items.filter((i) => i.key !== message.key); }).then(() => ({ ok: true }))
         : message.action === "sellQueuePause" ? updateQueue((q) => { q.paused = message.on ? "en pause à ta demande" : ""; q.tries = 0; q.nextAt = 0; }).then(() => ({ ok: true }))
-        : message.action === "packSync" ? awayTick(PACK_SYNC_MIN_MS).then(() => ({ ok: true }))
+        : message.action === "sets" ? panelSets().then((data) => ({ ok: true, ...data }))
         : message.action === "loadCardPrices" ? Promise.resolve((message.ids || []).slice(0, 5000).forEach((id) => want(String(id), "background")))
           .then(() => ({ ok: true }))
         : message.action === "tags" ? panelTags(message.source).then((t) => ({ ok: true, ...t }))
@@ -2516,9 +2526,15 @@
       settings.trades = Boolean(message.on);
       store.set("settings", settings);
       drawBadges();
-    } else if (message.type === "awayPacks") {
-      settings.awayPacks = Boolean(message.on);
+    } else if (message.type === "dealBook") {
+      settings.dealBook = Boolean(message.on);
       store.set("settings", settings);
+    } else if (message.type === "packAlert") {
+      settings.packAlert = Boolean(message.on);
+      store.set("settings", settings);
+      store.set(PACK_READ_KEY, 0);
+      if (settings.packAlert) packAlertTick().catch(() => {});
+      else showPacks({ full: false });
     } else if (message.type === "minSales") {
       settings.minWeekSales = Math.min(50, Math.max(1, Math.round(Number(message.value)) || MIN_SALES));
       store.set("settings", settings);
@@ -2529,7 +2545,6 @@
       // Repartir de rien, y compris les cartes d'avant : gardé vide (pas supprimé) pour ne pas les reprendre.
       pullBaselineEntry = { at: Date.now(), counts: {} };
       store.set(PULL_BASELINE_KEY, pullBaselineEntry);
-      store.set(PACK_SYNC_KEY, { from: new Date().toISOString() }); // les paquets d'ailleurs d'avant restent oubliés
     } else if (message.type === "reread") {
       prices = {};
       refused.clear();
@@ -2548,7 +2563,8 @@
       deals: settings.deals,
       images: settings.images,
       tradeInfo: settings.trades !== false,
-      awayPacks: settings.awayPacks !== false,
+      dealBook: settings.dealBook !== false,
+      packAlert: settings.packAlert !== false,
       lastPack: lastPack && { at: lastPack.at, cards: lastPack.cards.map((c) => ({ copy: c.copy, title: c.title, rarity: c.rarity, shiny: c.shiny,
         wasOwned: c.wasOwned, discarded: c.discarded, price: c.shiny ? null : priceOf(c, true) })) },
       clickInfo,
@@ -2580,8 +2596,9 @@
     setTimeout(maybeAutoTag, 60e3);
     setInterval(maybeAutoTag, 10 * 60e3);
     setInterval(sellTick, SELL_TICK_MS);
-    setTimeout(() => awayTick(PACK_SYNC_MIN_MS), 5e3);
-    setInterval(() => awayTick(PACK_SYNC_MS), 60e3);
+    const everyMinute = () => { packAlertTick().catch(() => {}); dealTick().catch(() => {}); };
+    setTimeout(everyMinute, 10e3);
+    setInterval(everyMinute, 60e3);
     labs = await store.get(LABS_KEY, labs);
     prices = await store.get(PRICES_KEY, {});
     applySharedConfig(await store.get(SHARED_KEY, null));
@@ -2593,11 +2610,16 @@
     for (const [id, flag] of Object.entries(await store.get(OWNED_KEY, {}))) if (!owned.has(id)) owned.set(id, Boolean(flag));
     const storedPulls = await store.get(PULLS_KEY, null);
     if (storedPulls && Array.isArray(storedPulls.packs)) pullLog = storedPulls;
+    // La 1.4.0 reconstituait les paquets ouverts ailleurs, sans garantie : retirés du récap.
+    if (pullLog.packs.some((pack) => pack.away)) {
+      pullLog = { ...pullLog, packs: pullLog.packs.filter((pack) => !pack.away) };
+      store.set(PULLS_KEY, pullLog);
+    }
     for (const [id, entry] of Object.entries(prices)) {
       if (!entry || Date.now() - entry.at > PRICE_KEEP_MS) delete prices[id];
     }
     // Restes des versions 0.x : liste des amis et cotes de la 0.1, onglet Familles, déblocage du marché.
-    chrome.storage.local.remove(["friends", "prices", "wmFamilies", "wmNeedVerify", "wmMarketTry", "wmMarketUnblock"]);
+    chrome.storage.local.remove(["friends", "prices", "wmFamilies", "wmPackSync", "wmNeedVerify", "wmMarketTry", "wmMarketUnblock"]);
     scheduleBadges();
     pullBaselineEntry = await store.get(PULL_BASELINE_KEY, null);
     importPullBaseline();

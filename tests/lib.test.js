@@ -502,17 +502,33 @@ test("vente automatique : un exemplaire en trop, ni favori ni shiny, quand un cr
   assert.equal(WME.sellPlan([items[1]], rows, [], 3, () => ({ state: "price", avg: 40, sure: false })).pick, null);
 });
 
-test("paquets ouverts ailleurs : 5 cartes de la même date, sans doubler ceux notés ici", () => {
-  const rows = (obtained, ids) => ids.map((id) => ({ obtained, id, title: id.toUpperCase(), rarity: "C", shiny: false }));
-  const here = "2026-12-01T13:47:04.40058+00:00";
-  let log = WME.addPull(WME.emptyPullLog(), { at: Date.parse(here) + 2000, auto: false,
-    cards: ["a", "b", "c", "d", "e"].map((id) => ({ id, title: id, rarity: "C" })) }, 100);
-  const all = [...rows("2026-12-01T13:15:19.877032+00:00", ["f", "g", "h", "i", "j"]), ...rows(here, ["a", "b", "c", "d", "e"]),
-    ...rows("2026-12-01T13:50:00+00:00", ["k"])]; // une carte seule : achat, pas un paquet
-  const first = WME.addAwayPulls(log, all, 100);
-  assert.equal(first.added, 1);
-  assert.deepEqual(first.log.packs.map((p) => Boolean(p.away)), [true, false]); // rangé à sa date
-  assert.equal(WME.addAwayPulls(first.log, all, 100).added, 0); // relu : rien de plus
-  const recap = WME.pullRecap(first.log, () => null);
-  assert.deepEqual([recap.packs, recap.away, recap.manual, recap.cards], [2, 1, 1, 10]);
+test("paquets en stock : ce qui s'est régénéré depuis la dernière mise à jour, plafonné", () => {
+  const at = Date.parse("2026-12-01T10:00:00Z");
+  const profile = { packs_remaining: 3, packs_last_regen_at: "2026-12-01T10:00:00Z" };
+  assert.deepEqual(WME.packStock(profile, at + 25 * 60e3), { stock: 5, cap: 10 });
+  assert.deepEqual(WME.packStock(profile, at + 864e5), { stock: 10, cap: 10 });
+  assert.deepEqual(WME.packStock({ ...profile, is_vip: true }, at + 6 * 60e3), { stock: 5, cap: 10 });
+  assert.equal(WME.packStock({}), null);
+});
+
+test("suivi de collections : titres exacts, casse et apostrophe courbe ignorées", () => {
+  assert.equal(WME.yearDays().length, 366);
+  assert.deepEqual([WME.yearDays()[0], WME.yearDays()[59]], ["1er janvier", "29 février"]);
+  const [set] = WME.setProgress([{ id: "x", name: "X", titles: ["1er janvier", "Côte d'Ivoire", "Mercure (chimie)", ""] }],
+    ["1er janvier", "Côte d’Ivoire", "Mercure", "1er janvier 2000"]);
+  assert.deepEqual(set, { id: "x", name: "X", total: 3, have: 2, missing: ["Mercure (chimie)"] });
+});
+
+test("bilan : enchères réglées notées une fois ; un trou dans l'historique fait repartir la période", () => {
+  const now = new Date(2026, 11, 1, 12).getTime();
+  const a = (id, at, final, status = "settled_sold") => ({ id, endAt: at, final, status, title: id, rarity: "C" });
+  let book = WME.recordDeals(null, { won: [a("w1", now - 1000, 40)], history: [a("s1", now - 2000, 100), a("s2", now - 3000, null, "settled_unsold"),
+    a("s3", now - 500, null, "active")] }, now);
+  book = WME.recordDeals(book, { won: [a("w1", now - 1000, 40)], history: [] }, now);
+  assert.deepEqual(WME.dealSummary(book, now).all, { bought: 1, spent: 40, sold: 1, earned: 100, unsold: 1 });
+  assert.equal(book.since, 0);
+  const many = Array.from({ length: 25 }, (_, i) => a(`n${i}`, now + 1000 + i, 1)); // rien de connu : il a pu en manquer
+  book = WME.recordDeals(book, { won: [], history: many }, now + 5000);
+  assert.equal(book.since, now + 1000);
+  assert.deepEqual(WME.dealSummary(book, now + 5000).all, { bought: 0, spent: 0, sold: 25, earned: 25, unsold: 0 });
 });

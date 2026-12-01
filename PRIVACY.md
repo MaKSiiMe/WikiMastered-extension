@@ -1,6 +1,6 @@
 # Confidentialité : WikiMastered – Prix des cartes
 
-Dernière mise à jour : 1er décembre 2026 (version 1.3).
+Dernière mise à jour : 1er décembre 2026 (version 1.5).
 
 WikiMastered est une extension de navigateur non officielle pour le jeu [Wiki Masters](https://www.wiki-masters.com/). Elle n'est ni développée ni approuvée par Wiki Masters.
 
@@ -10,7 +10,7 @@ Uniquement sur wiki-masters.com, avec ta session déjà ouverte sur le site :
 
 - les réponses que le site envoie à ta page (cartes affichées, enchères, échanges), pour savoir quelles cartes sont à l'écran ;
 - l'historique des prix et les dernières ventes d'une carte (les mêmes routes que l'onglet « Marché » de la fiche d'une carte) ;
-- ta collection, ta liste de souhaits et tes étiquettes, dans la base de données du site, comme le site lui-même ;
+- ton profil (paquets en stock, pour l'alerte) et tes enchères réglées (pour le bilan) ;\n- ta collection, ta liste de souhaits et tes étiquettes, dans la base de données du site, comme le site lui-même ;
 - sur demande, ta liste d'amis et la collection d'un ami, par les pages du site.
 
 ## Ce qu'elle fait sur le site
