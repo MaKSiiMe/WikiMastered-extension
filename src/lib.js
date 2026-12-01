@@ -986,24 +986,6 @@ const WME = (() => {
     return { stock: Math.min(cap, profile.packs_remaining + gained), cap };
   }
 
-  // ------------------------------------------------------------------ suivi de collections (titres exacts)
-  const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-  /** Les 366 jours, titrés comme sur Wikipédia : « 1er janvier », « 2 janvier »… « 29 février ». */
-  const yearDays = () => MONTHS.flatMap((month, i) => Array.from({ length: [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][i] },
-    (_, d) => `${d ? d + 1 : "1er"} ${month}`));
-  /** Titre comparable : casse, espaces, « _ » et apostrophe courbe ignorés ; accents gardés. */
-  const titleKey = (title) => String(title || "").normalize("NFC").replace(/_/g, " ").replace(/’/g, "'").toLowerCase()
-    .split(/\s+/).filter(Boolean).join(" ");
-  /** sets : [{ id, name, titles }] ; owned : titres de mes cartes. -> [{ id, name, total, have, missing: [titres] }] */
-  function setProgress(sets, owned) {
-    const mine = new Set([...owned].map(titleKey));
-    return sets.map(({ id, name, titles }) => {
-      const wanted = [...new Map(titles.map((t) => [titleKey(t), String(t).trim()]).filter(([k]) => k)).values()];
-      const missing = wanted.filter((t) => !mine.has(titleKey(t)));
-      return { id, name, total: wanted.length, have: wanted.length - missing.length, missing };
-    });
-  }
-
   // ------------------------------------------------------------------ bilan des achats et ventes
   // Le site ne garde que les dernières enchères gagnées et mes dernières ventes : on les note au fil des lectures.
   // book : { read, since (date à partir de laquelle rien ne manque ; 0 : tout), seen: { id: [vente (0|1), date,
@@ -1314,7 +1296,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { LABS, labOn, sellPlan, packStock, yearDays, setProgress, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { LABS, labOn, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;
