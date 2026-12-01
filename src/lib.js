@@ -973,6 +973,86 @@ const WME = (() => {
     return { remaining, max, full, nextAt: full || !base ? null : base + period };
   }
 
+  /**
+   * Paquets en stock d'après le profil, avec le calcul du bot : le site ne recompte `packs_remaining` qu'à l'ouverture
+   * de sa page des paquets, on ajoute ce qui s'est régénéré depuis `packs_last_regen_at`. -> { stock, cap } ou null.
+   */
+  function packStock(profile, now = Date.now()) {
+    if (!profile || !Number.isFinite(profile.packs_remaining)) return null;
+    const cap = profile.pack_cap > 0 ? profile.pack_cap : 10;
+    const period = profile.pack_regen_ms > 0 ? profile.pack_regen_ms : (profile.is_pro || profile.is_vip ? 3 : 10) * 60e3;
+    const since = Date.parse(profile.packs_last_regen_at);
+    const gained = since ? Math.max(0, Math.floor((now - since) / period)) : 0;
+    return { stock: Math.min(cap, profile.packs_remaining + gained), cap };
+  }
+
+  // ------------------------------------------------------------------ suivi de collections (titres exacts)
+  const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+  /** Les 366 jours, titrés comme sur Wikipédia : « 1er janvier », « 2 janvier »… « 29 février ». */
+  const yearDays = () => MONTHS.flatMap((month, i) => Array.from({ length: [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][i] },
+    (_, d) => `${d ? d + 1 : "1er"} ${month}`));
+  /** Titre comparable : casse, espaces, « _ » et apostrophe courbe ignorés ; accents gardés. */
+  const titleKey = (title) => String(title || "").normalize("NFC").replace(/_/g, " ").replace(/’/g, "'").toLowerCase()
+    .split(/\s+/).filter(Boolean).join(" ");
+  /** sets : [{ id, name, titles }] ; owned : titres de mes cartes. -> [{ id, name, total, have, missing: [titres] }] */
+  function setProgress(sets, owned) {
+    const mine = new Set([...owned].map(titleKey));
+    return sets.map(({ id, name, titles }) => {
+      const wanted = [...new Map(titles.map((t) => [titleKey(t), String(t).trim()]).filter(([k]) => k)).values()];
+      const missing = wanted.filter((t) => !mine.has(titleKey(t)));
+      return { id, name, total: wanted.length, have: wanted.length - missing.length, missing };
+    });
+  }
+
+  // ------------------------------------------------------------------ bilan des achats et ventes
+  // Le site ne garde que les dernières enchères gagnées et mes dernières ventes : on les note au fil des lectures.
+  // book : { read, since (date à partir de laquelle rien ne manque ; 0 : tout), seen: { id: [vente (0|1), date,
+  // montant (0 : invendue), titre, rareté] } }.
+  const DEALS_PAGE = 20; // liste au moins aussi longue sans rien de connu : il a pu en passer d'autres
+  const DEALS_MAX = 5000;
+  /** market : myMarketIn (won, history). Seules les enchères réglées sont notées. -> le livre à jour. */
+  function recordDeals(book, market, now = Date.now()) {
+    const seen = { ...((book && book.seen) || {}) };
+    let since = (book && book.since) || 0;
+    for (const [sale, list] of [[0, market.won || []], [1, market.history || []]]) {
+      const done = list.filter((a) => a.id && a.endAt && (a.final > 0 || (sale && a.status === "settled_unsold")));
+      const known = done.some((a) => (book && book.seen && book.seen[a.id]));
+      if (list.length >= DEALS_PAGE && !known && done.length) since = Math.max(since, Math.min(...done.map((a) => a.endAt)));
+      for (const a of done) seen[a.id] = [sale, a.endAt, a.status === "settled_unsold" ? 0 : a.final, a.title, a.rarity];
+    }
+    const ids = Object.keys(seen);
+    if (ids.length > DEALS_MAX) {
+      ids.sort((a, b) => seen[b][1] - seen[a][1]);
+      since = Math.max(since, seen[ids[DEALS_MAX - 1]][1]);
+      for (const id of ids.slice(DEALS_MAX)) delete seen[id];
+    }
+    return { read: now, since, seen };
+  }
+
+  /** Totaux sur la période complète. -> { since, from (plus ancienne comptée), today, week, all, days: [{ at, … }] } où
+   * chaque total est { bought, spent, sold, earned, unsold }. */
+  function dealSummary(book, now = Date.now()) {
+    const zero = () => ({ bought: 0, spent: 0, sold: 0, earned: 0, unsold: 0 });
+    const entries = Object.values((book && book.seen) || {}).filter(([, at]) => at >= ((book && book.since) || 0));
+    const today = new Date(now).setHours(0, 0, 0, 0);
+    const week = new Date(today).setDate(new Date(today).getDate() - 6);
+    const out = { since: (book && book.since) || 0, from: entries.length ? Math.min(...entries.map((e) => e[1])) : null,
+      today: zero(), week: zero(), all: zero(), days: [] };
+    const days = new Map();
+    for (const [sale, at, amount] of entries) {
+      const day = new Date(at).setHours(0, 0, 0, 0);
+      const row = days.get(day) || days.set(day, { at: day, ...zero() }).get(day);
+      for (const t of [out.all, row, day >= week && out.week, day >= today && out.today]) {
+        if (!t) continue;
+        if (!sale) { t.bought += 1; t.spent += amount; }
+        else if (amount > 0) { t.sold += 1; t.earned += amount; }
+        else t.unsold += 1;
+      }
+    }
+    out.days = [...days.values()].sort((a, b) => b.at - a.at).slice(0, 14);
+    return out;
+  }
+
   /** Une mesure par jour de la valeur de la collection (#18) : { "2026-11-24": valeur }, 365 jours au plus. */
   function addDailyValue(history, day, value, max = 365) {
     const next = { ...(history || {}), [day]: Math.round(value) };
@@ -1234,7 +1314,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { LABS, labOn, sellPlan, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { LABS, labOn, sellPlan, packStock, yearDays, setProgress, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

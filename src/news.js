@@ -6,6 +6,11 @@
 // bouton « Activer » pour une fonction avancée (elle a son avertissement). option : réglage qu'un bouton « Activer » allume
 // (message au content script).
 const WME_NEWS = [
+  { version: "1.5.0", items: [
+    { text: "Collection : suivi de collections (jours de l'année, éléments, pays, ta propre liste), avec les cartes manquantes." },
+    { text: "Icône : le nombre de paquets s'affiche en orange quand le stock est plein, avec un onglet du site ouvert." },
+    { text: "Enchères, Bilan : tes achats, tes ventes et le solde, par jour." },
+  ] },
   { version: "1.3.1", items: [
     { text: "Collection : la répartition par rareté a ses barres, comme dans l'onglet Paquets." },
   ] },

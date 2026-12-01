@@ -71,3 +71,16 @@ chrome.runtime.onInstalled.addListener((details) => {
   chrome.action.setBadgeText({ text: "●" }).catch(() => {});
   chrome.storage.local.set({ wmNewsUnseen: true });
 });
+
+// Paquets pleins (src/content.js, packAlertTick) : le nombre sur l'icône, en orange. Sinon l'icône reprend son état
+// d'avant (le point des nouveautés s'il n'a pas été vu).
+chrome.runtime.onMessage.addListener((message) => {
+  if (!message || message.type !== "packs-full") return undefined;
+  const name = chrome.runtime.getManifest().action.default_title;
+  chrome.storage.local.get("wmNewsUnseen").then(async ({ wmNewsUnseen }) => {
+    await chrome.action.setBadgeBackgroundColor({ color: message.full ? "#ea580c" : "#16a34a" });
+    await chrome.action.setBadgeText({ text: message.full ? String(message.cap) : wmNewsUnseen ? "●" : "" });
+    await chrome.action.setTitle({ title: message.full ? `WikiMastered : paquets pleins (${message.stock}/${message.cap})` : name });
+  }).catch(() => {});
+  return undefined;
+});
