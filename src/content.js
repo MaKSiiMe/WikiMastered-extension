@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sellPlan, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sellPlan, addAwayPulls, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -56,6 +56,10 @@
   const OTHER_PULL_STATS_KEY = "wm_pull_stats_v1"; // compteurs de « WikiMasters - Prix moyen collection » (localStorage)
   const AUTO_PULL_WINDOW_MS = 15e3;     // un paquet ouvert moins de 15 s après un clic de src/click.js est « auto »
   const LABS_KEY = "wmLabs";            // fonctions avancées : { on } (src/lib.js, LABS ; panneau)
+  const PACK_SYNC_KEY = "wmPackSync";   // paquets ouverts ailleurs : { from (date d'obtention déjà traitée), at }
+  const PACK_SYNC_MS = 10 * 60e3;       // cherchés toutes les 10 min, ou à l'ouverture de l'onglet Paquets…
+  const PACK_SYNC_MIN_MS = 60e3;        // … au plus une fois par minute
+  const PACK_SETTLE_MS = 90e3;          // une carte plus récente attend : un paquet ouvert ici est noté d'abord
   const SELL_KEY = "wmSellQueue";       // liste d'attente de vente : { items, paused, nextAt, tries, notes, log }
   const SELL_TICK_MS = 15e3;            // la file est regardée toutes les 15 s…
   const SELL_CHECK_MS = 60e3;           // … mais le marché relu au plus une fois par minute
@@ -2071,6 +2075,45 @@
   }
   const sellTick = () => locked("wme-sell-run", { ifAvailable: true }, sellNext).catch(() => {});
 
+  // ------------------------------------------------------------------ paquets ouverts ailleurs (téléphone) : seules
+  // les cartes obtenues depuis la dernière fois sont lues, dans la base du site (addAwayPulls, src/lib.js).
+  async function syncAwayPacks(minGap) {
+    if (settings.awayPacks === false) return;
+    const access = await store.get(SUPABASE_KEY, null);
+    if (!access) return;
+    const state = await store.get(PACK_SYNC_KEY, {});
+    if (state.at && Date.now() - state.at < minGap) return;
+    // Première fois : depuis le premier paquet du journal (les cartes d'avant sont dans les compteurs repris), sinon
+    // depuis ce matin.
+    const from = state.from || new Date(pullLog.packs.length ? pullLog.packs[0].at - 60e3 : new Date().setHours(0, 0, 0, 0)).toISOString();
+    await store.set(PACK_SYNC_KEY, { from, at: Date.now() });
+    const { token } = await session(access.base);
+    const rows = [];
+    for (let page = 0; page < 20; page++) {
+      const query = "user_cards?select=card_id,is_shiny,snapshot_rarity,obtained_at,cards(wikipedia_title,rarity)" +
+        `&obtained_at=gt.${encodeURIComponent(from)}&order=obtained_at.asc,id.asc&limit=1000&offset=${page * 1000}`;
+      const response = await fetch(access.base + query, { credentials: "omit", headers: { apikey: access.apikey, authorization: `Bearer ${token}` } });
+      if (!response.ok) return;
+      const batch = await response.json();
+      if (!Array.isArray(batch)) return;
+      rows.push(...batch);
+      if (batch.length < 1000) break;
+    }
+    const settled = rows.filter((r) => r && r.card_id && Date.parse(r.obtained_at) < Date.now() - PACK_SETTLE_MS);
+    if (!settled.length) return;
+    const cards = settled.map((r) => ({ obtained: String(r.obtained_at), id: String(r.card_id),
+      title: String((r.cards && r.cards.wikipedia_title) || r.card_id),
+      rarity: String(r.snapshot_rarity || (r.cards && r.cards.rarity) || "").toUpperCase(), shiny: Boolean(r.is_shiny) }));
+    const stored = await store.get(PULLS_KEY, null);
+    const result = addAwayPulls(stored && Array.isArray(stored.packs) ? stored : pullLog, cards, PULLS_MAX);
+    await store.set(PACK_SYNC_KEY, { from: cards[cards.length - 1].obtained, at: Date.now() });
+    if (!result.added) return;
+    pullLog = result.log;
+    await store.set(PULLS_KEY, pullLog);
+    for (const c of cards) if (!c.shiny) want(c.id, "background", c.rarity);
+  }
+  const awayTick = (minGap) => locked("wme-pack-sync", { ifAvailable: true }, () => syncAwayPacks(minGap)).catch(() => {});
+
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
     startSharedFill(refresh);
@@ -2416,6 +2459,7 @@
         : message.action === "sellQueueAdd" ? needLab("autoSell").then(() => queueSale(message.item || {})).then((count) => ({ ok: true, count }))
         : message.action === "sellQueueRemove" ? updateQueue((q) => { q.items = q.items.filter((i) => i.key !== message.key); }).then(() => ({ ok: true }))
         : message.action === "sellQueuePause" ? updateQueue((q) => { q.paused = message.on ? "en pause à ta demande" : ""; q.tries = 0; q.nextAt = 0; }).then(() => ({ ok: true }))
+        : message.action === "packSync" ? awayTick(PACK_SYNC_MIN_MS).then(() => ({ ok: true }))
         : message.action === "loadCardPrices" ? Promise.resolve((message.ids || []).slice(0, 5000).forEach((id) => want(String(id), "background")))
           .then(() => ({ ok: true }))
         : message.action === "tags" ? panelTags(message.source).then((t) => ({ ok: true, ...t }))
@@ -2472,6 +2516,9 @@
       settings.trades = Boolean(message.on);
       store.set("settings", settings);
       drawBadges();
+    } else if (message.type === "awayPacks") {
+      settings.awayPacks = Boolean(message.on);
+      store.set("settings", settings);
     } else if (message.type === "minSales") {
       settings.minWeekSales = Math.min(50, Math.max(1, Math.round(Number(message.value)) || MIN_SALES));
       store.set("settings", settings);
@@ -2482,6 +2529,7 @@
       // Repartir de rien, y compris les cartes d'avant : gardé vide (pas supprimé) pour ne pas les reprendre.
       pullBaselineEntry = { at: Date.now(), counts: {} };
       store.set(PULL_BASELINE_KEY, pullBaselineEntry);
+      store.set(PACK_SYNC_KEY, { from: new Date().toISOString() }); // les paquets d'ailleurs d'avant restent oubliés
     } else if (message.type === "reread") {
       prices = {};
       refused.clear();
@@ -2500,6 +2548,7 @@
       deals: settings.deals,
       images: settings.images,
       tradeInfo: settings.trades !== false,
+      awayPacks: settings.awayPacks !== false,
       lastPack: lastPack && { at: lastPack.at, cards: lastPack.cards.map((c) => ({ copy: c.copy, title: c.title, rarity: c.rarity, shiny: c.shiny,
         wasOwned: c.wasOwned, discarded: c.discarded, price: c.shiny ? null : priceOf(c, true) })) },
       clickInfo,
@@ -2531,6 +2580,8 @@
     setTimeout(maybeAutoTag, 60e3);
     setInterval(maybeAutoTag, 10 * 60e3);
     setInterval(sellTick, SELL_TICK_MS);
+    setTimeout(() => awayTick(PACK_SYNC_MIN_MS), 5e3);
+    setInterval(() => awayTick(PACK_SYNC_MS), 60e3);
     labs = await store.get(LABS_KEY, labs);
     prices = await store.get(PRICES_KEY, {});
     applySharedConfig(await store.get(SHARED_KEY, null));
