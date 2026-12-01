@@ -6,9 +6,6 @@
 // bouton « Activer » pour une fonction avancée (elle a son avertissement). option : réglage qu'un bouton « Activer » allume
 // (message au content script).
 const WME_NEWS = [
-  { version: "1.4.0", items: [
-    { text: "Paquets : les paquets ouverts sur ton téléphone ou un autre ordinateur entrent maintenant dans le récap. Désactivable dans Réglages, Fonctionnalités." },
-  ] },
   { version: "1.3.1", items: [
     { text: "Collection : la répartition par rareté a ses barres, comme dans l'onglet Paquets." },
   ] },

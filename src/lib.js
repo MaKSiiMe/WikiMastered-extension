@@ -327,47 +327,6 @@ const WME = (() => {
     return { titles, packs };
   }
 
-  /** Cartes d'un paquet : un groupe d'une autre taille (achat, échange, paquet entamé) n'est pas compté. */
-  const PACK_SIZE = 5;
-  const SAME_PACK_MS = 10 * 60e3;
-
-  /**
-   * Paquets ouverts ailleurs (téléphone, autre ordinateur), reconstitués depuis la collection : le site donne aux 5
-   * cartes d'un paquet exactement la même date d'obtention. rows : [{ obtained (date du site, telle quelle), id,
-   * title, rarity, shiny }]. Un paquet déjà noté ici (à moins de 10 min, au moins 3 cartes communes) ou déjà
-   * reconstitué n'est pas repris. Ils entrent dans le journal à leur date, marqués `away`.
-   * -> { log, added }
-   */
-  function addAwayPulls(log, rows, max) {
-    const groups = new Map();
-    for (const row of rows) (groups.get(row.obtained) || groups.set(row.obtained, []).get(row.obtained)).push(row);
-    const titles = { ...log.titles };
-    const packs = [...log.packs];
-    let added = 0;
-    for (const [obtained, cards] of groups) {
-      const at = Date.parse(obtained);
-      if (cards.length !== PACK_SIZE || !Number.isFinite(at)) continue;
-      const known = packs.some((pack) => {
-        if (pack.away) return pack.at === at;
-        if (Math.abs(pack.at - at) > SAME_PACK_MS) return false;
-        const left = cards.map((c) => c.id);
-        let common = 0;
-        for (const [id] of pack.cards) {
-          const i = left.indexOf(id);
-          if (i >= 0) common += left.splice(i, 1).length;
-        }
-        return common >= 3;
-      });
-      if (known) continue;
-      for (const c of cards) titles[c.id] = c.title;
-      packs.push({ at, auto: false, away: true, cards: cards.map((c) => [c.id, c.rarity, c.shiny ? 1 : 0, null, null]) });
-      added += 1;
-    }
-    if (!added) return { log, added };
-    packs.sort((a, b) => a.at - b.at);
-    return { log: { titles, packs: packs.slice(-max) }, added };
-  }
-
   /** Une carte du journal -> { id, title, rarity, shiny, price, isNew } (price : null tant qu'inconnu ; isNew : null si inconnu). */
   const pulledCard = (log, [id, rarity, shiny, price, isNew]) => ({
     id, title: log.titles[id] || id, rarity, shiny: Boolean(shiny), price: Number.isFinite(price) ? price : null,
@@ -435,13 +394,11 @@ const WME = (() => {
     const priced = [];
     let cards = 0;
     let auto = 0;
-    let away = 0;
     let shiny = 0;
     let value = 0;
     let missing = 0;
     for (const pack of log.packs) {
       if (pack.auto) auto += 1;
-      if (pack.away) away += 1;
       for (const raw of pack.cards) {
         const c = pulledCard(log, raw);
         cards += 1;
@@ -461,8 +418,7 @@ const WME = (() => {
     return {
       packs: log.packs.length,
       auto,
-      away,
-      manual: log.packs.length - auto - away,
+      manual: log.packs.length - auto,
       cards,
       since: log.packs.length ? log.packs[0].at : null,
       earlier: Object.values(earlier).reduce((sum, n) => sum + n, 0),
@@ -500,7 +456,7 @@ const WME = (() => {
       return { ...c, price: c.price ?? priceOf(c) };
     });
     return {
-      at: pack.at, auto: pack.auto, away: Boolean(pack.away), cards,
+      at: pack.at, auto: pack.auto, cards,
       value: cards.reduce((sum, c) => sum + (Number.isFinite(c.price) ? c.price : 0), 0),
       fresh: cards.filter((c) => c.isNew === true).length,
       doubles: cards.filter((c) => c.isNew === false).length,
@@ -1278,7 +1234,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { LABS, labOn, sellPlan, addAwayPulls, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { LABS, labOn, sellPlan, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

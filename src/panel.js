@@ -1014,7 +1014,6 @@ async function packsView() {
       pullsRecap(now.pulls) || h("p", { className: "muted" }, "Aucun paquet ouvert noté pour l'instant."), clickStatus(now));
   };
   await refresh(state);
-  ask("panel", { action: "packSync" }); // cherche les paquets ouverts ailleurs ; l'affichage se relit tout seul
   const timer = setInterval(() => (live.isConnected ? refresh() : clearInterval(timer)), 2e3);
   return [
     live,
@@ -1047,7 +1046,7 @@ function lastPack(last) {
   if (!last) return null;
   const tag = (c) => (c.isNew === true ? "Nouvelle" : c.isNew === false ? "Doublon" : "");
   return h("div", { className: "box" },
-    h("h3", {}, `Dernier paquet · ${time(last.at)}${last.auto ? " (auto)" : last.away ? " (ailleurs)" : ""} · ≈ ${wb(last.value)} WB`),
+    h("h3", {}, `Dernier paquet · ${time(last.at)}${last.auto ? " (auto)" : ""} · ≈ ${wb(last.value)} WB`),
     h("table", {}, ...last.cards.map((c) => h("tr", {},
       h("td", {}, c.title), h("td", {}, rar(c.rarity, c.shiny)), h("td", { className: c.isNew ? "new" : "muted" }, tag(c)),
       h("td", { className: "num" }, Number.isFinite(c.price) ? wb(c.price) : "—")))),
@@ -1081,7 +1080,7 @@ function pullsRecap(recap) {
     rarityTable(recap.byRarity, total),
     recap.shiny > 0 && h("p", { className: "muted" }, `✦ ${recap.shiny} shiny`),
     recap.packs > 0 && h("p", {}, `Depuis le ${dateTime(recap.since)} : ${recap.packs} paquet(s) · ${recap.cards} carte(s) · ≈ ${wb(recap.value)} WB`),
-    recap.packs > 0 && h("p", { className: "muted" }, `${recap.auto} en auto · ${recap.manual} à la main`, recap.away > 0 && ` · ${recap.away} sur un autre appareil`),
+    recap.packs > 0 && h("p", { className: "muted" }, `${recap.auto} en auto · ${recap.manual} à la main`),
     recap.missing > 0 && h("p", { className: "muted" }, `${recap.missing} carte(s) sans prix (shiny, aucune vente ou pas encore lu)`),
     recap.best.length > 0 && h("p", { className: "muted" }, "Meilleurs tirages : " + recap.best.map((c) => `${c.title} ${c.rarity} ≈ ${wb(c.price)}`).join(" · ")),
     h("button", { className: "act", on: { click: async () => {
@@ -1311,9 +1310,6 @@ async function featuresView(state) {
     row("Bilan des échanges", "Ce que chaque côté donne et qui y gagne, sur les échanges et pendant que tu composes une offre. Demande les badges.", send("trades", state.tradeInfo)),
     row("Bonne affaire et surcoté", "Sur le marché, l'écart à la cote à côté du prix des enchères.", send("deals", Boolean(state.deals))),
     row("Images Wikipédia", "Une carte sans image reçoit la vignette de son article. Seul son titre est envoyé à Wikipédia.", images),
-    h("h3", {}, "Paquets"),
-    row("Paquets ouverts ailleurs", "Les paquets ouverts sur ton téléphone ou un autre ordinateur entrent dans le récap : l'extension les reconnaît " +
-      "aux 5 cartes obtenues au même instant. Une carte vendue ou défaussée avant qu'elle les voie fait manquer son paquet.", send("awayPacks", state.awayPacks)),
     h("h3", {}, "Onglets du panneau"),
     row("Page", "Selon la page ouverte : paquets restants, cartes les plus chères, tes mises, la vitrine d'un ami, qui a une carte, les succès proches. Toujours affiché."),
     row("Collection", "Valeur de ta collection par rareté, courbe de valeur, lecture des prix manquants, étiquettes automatiques.", tabBox("collection")),
@@ -1390,7 +1386,6 @@ const DATA = [
   { key: "wmBulkDiscard", label: "Règles de la défausse en masse", clear: false, backup: true },
   { key: "wmWishPruned", label: "Souhaits retirés (pour « Remettre »)", clear: false, backup: true },
   { key: "wmSellQueue", label: "Liste d'attente de vente", clear: true, backup: true },
-  { key: "wmPackSync", label: "Paquets d'ailleurs : dernière date lue", clear: false, backup: true },
 ];
 const kb = (bytes) => (bytes < 1024 ? `${bytes} o` : `${(bytes / 1024).toLocaleString("fr-FR", { maximumFractionDigits: bytes < 10240 ? 1 : 0 })} Ko`);
 

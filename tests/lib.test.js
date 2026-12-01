@@ -501,18 +501,3 @@ test("vente automatique : un exemplaire en trop, ni favori ni shiny, quand un cr
   assert.deepEqual(WME.sellPlan([items[1], next], rows, [{ cardId: "a", rarity: "SR" }], 3, sure).pick, { key: "3", copy: "c4", base: 5 });
   assert.equal(WME.sellPlan([items[1]], rows, [], 3, () => ({ state: "price", avg: 40, sure: false })).pick, null);
 });
-
-test("paquets ouverts ailleurs : 5 cartes de la même date, sans doubler ceux notés ici", () => {
-  const rows = (obtained, ids) => ids.map((id) => ({ obtained, id, title: id.toUpperCase(), rarity: "C", shiny: false }));
-  const here = "2026-12-01T13:47:04.40058+00:00";
-  let log = WME.addPull(WME.emptyPullLog(), { at: Date.parse(here) + 2000, auto: false,
-    cards: ["a", "b", "c", "d", "e"].map((id) => ({ id, title: id, rarity: "C" })) }, 100);
-  const all = [...rows("2026-12-01T13:15:19.877032+00:00", ["f", "g", "h", "i", "j"]), ...rows(here, ["a", "b", "c", "d", "e"]),
-    ...rows("2026-12-01T13:50:00+00:00", ["k"])]; // une carte seule : achat, pas un paquet
-  const first = WME.addAwayPulls(log, all, 100);
-  assert.equal(first.added, 1);
-  assert.deepEqual(first.log.packs.map((p) => Boolean(p.away)), [true, false]); // rangé à sa date
-  assert.equal(WME.addAwayPulls(first.log, all, 100).added, 0); // relu : rien de plus
-  const recap = WME.pullRecap(first.log, () => null);
-  assert.deepEqual([recap.packs, recap.away, recap.manual, recap.cards], [2, 1, 1, 10]);
-});
