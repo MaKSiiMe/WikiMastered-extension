@@ -162,7 +162,7 @@ npm test         # tests de src/lib.js et server/src/logic.js (Node 20 ou plus, 
 npm run build    # dist/wikimastered-extension-<version>-chrome.zip et -firefox.zip (un manifeste par navigateur)
 ```
 
-Publier une version : monter `version` dans `manifest.json` et `package.json`, fusionner, puis pousser l'étiquette `v<version>` (`git tag v1.0.0 && git push origin v1.0.0`). Le workflow [`release.yml`](.github/workflows/release.yml) teste, fabrique l'archive et crée la page de la version avec les deux `.zip`. Chaque version ajoute une entrée courte à [`src/news.js`](src/news.js) (règles en tête du fichier).
+Les changements se groupent : une PR ne monte pas la version, ses lignes s'ajoutent à l'entrée de la prochaine version dans `src/news.js`. Publier une version, au moment de mettre à jour les boutiques : monter `version` dans `manifest.json` et `package.json`, fusionner, puis pousser l'étiquette `v<version>` (`git tag v1.0.0 && git push origin v1.0.0`). Le workflow [`release.yml`](.github/workflows/release.yml) teste, fabrique l'archive et crée la page de la version avec les deux `.zip`. Chaque version ajoute une entrée courte à [`src/news.js`](src/news.js) (règles en tête du fichier).
 
 Après une modification, clique sur ↻ dans `chrome://extensions` (ou **Recharger** dans `about:debugging`), puis recharge la page du site. Les erreurs du content script s'affichent dans la console de la page (F12).
 

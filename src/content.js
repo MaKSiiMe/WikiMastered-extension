@@ -2593,7 +2593,7 @@
     for (const [id, flag] of Object.entries(await store.get(OWNED_KEY, {}))) if (!owned.has(id)) owned.set(id, Boolean(flag));
     const storedPulls = await store.get(PULLS_KEY, null);
     if (storedPulls && Array.isArray(storedPulls.packs)) pullLog = storedPulls;
-    // La 1.4.0 reconstituait les paquets ouverts ailleurs, sans garantie : retirés du récap.
+    // Une version non publiée sur les boutiques reconstituait les paquets ouverts ailleurs, sans garantie : retirés du récap.
     if (pullLog.packs.some((pack) => pack.away)) {
       pullLog = { ...pullLog, packs: pullLog.packs.filter((pack) => !pack.away) };
       store.set(PULLS_KEY, pullLog);

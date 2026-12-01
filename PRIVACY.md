@@ -1,6 +1,6 @@
 # Confidentialité : WikiMastered – Prix des cartes
 
-Dernière mise à jour : 1er décembre 2026 (version 1.5).
+Dernière mise à jour : 1er décembre 2026 (version 1.3).
 
 WikiMastered est une extension de navigateur non officielle pour le jeu [Wiki Masters](https://www.wiki-masters.com/). Elle n'est ni développée ni approuvée par Wiki Masters.
 

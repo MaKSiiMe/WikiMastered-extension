@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WikiMastered – Prix des cartes",
-  "version": "1.5.1",
+  "version": "1.3.0",
   "description": "Wiki Masters : prix moyen des cartes, bilan des échanges, collection, filtres, souhaits et enchères chiffrés.",
   "permissions": [
     "storage",
