@@ -6,8 +6,10 @@
 // bouton « Activer » pour une fonction avancée (elle a son avertissement). option : réglage qu'un bouton « Activer » allume
 // (message au content script).
 const WME_NEWS = [
+  { version: "1.5.1", items: [
+    { text: "Collection : le suivi de collections de la 1.5.0 est retiré. Pour suivre les cartes que tu veux, il y a l'onglet Souhaits." },
+  ] },
   { version: "1.5.0", items: [
-    { text: "Collection : suivi de collections (jours de l'année, éléments, pays, ta propre liste), avec les cartes manquantes." },
     { text: "Icône : le nombre de paquets s'affiche en orange quand le stock est plein, avec un onglet du site ouvert." },
     { text: "Enchères, Bilan : tes achats, tes ventes et le solde, par jour." },
   ] },

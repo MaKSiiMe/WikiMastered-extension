@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sellPlan, packStock, yearDays, setProgress, recordDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sellPlan, packStock, recordDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -60,7 +60,6 @@
   const DEALS_MS = 10 * 60e3;           // enchères relues au plus tard toutes les 10 min, onglet du site ouvert
   const PACK_READ_KEY = "wmPackRead";   // date de la dernière lecture du profil pour l'alerte, tous onglets
   const PACK_READ_MS = 45e3;
-  const CUSTOM_SET_KEY = "wmCustomSet"; // ma liste du suivi de collections : un titre par ligne
   const SELL_KEY = "wmSellQueue";       // liste d'attente de vente : { items, paused, nextAt, tries, notes, log }
   const SELL_TICK_MS = 15e3;            // la file est regardée toutes les 15 s…
   const SELL_CHECK_MS = 60e3;           // … mais le marché relu au plus une fois par minute
@@ -1021,7 +1020,6 @@
       const rows = [];
       const titles = {};
       const ids = new Set();
-      let truncated = true; // reste vrai si les 60 pages sont pleines
       for (let page = 0; page < 60; page++) {
         const query = "user_cards?select=id,card_id,count,starred,is_shiny,snapshot_rarity,cards(wikipedia_title,rarity,image_url,hide_image)" +
           `&order=obtained_at.desc,id.asc&limit=1000&offset=${page * 1000}`;
@@ -1044,10 +1042,7 @@
           rows.push(gif ? [...row, gif] : row);
           if (card.wikipedia_title) titles[r.card_id] = String(card.wikipedia_title);
         }
-        if (batch.length < 1000) {
-          truncated = false;
-          break;
-        }
+        if (batch.length < 1000) break;
       }
       // Étiquettes (#63) : les miennes, puis leurs exemplaires étiquette par étiquette (une lecture globale dépasse le
       // délai du serveur, relevé par Toolbox), 3 à la fois. Un échec ne gêne pas la collection.
@@ -1075,7 +1070,7 @@
       } catch (error) {
         tagsError = String((error && error.message) || error);
       }
-      const result = { at: Date.now(), rows, titles, tags, cardTags, tagsError, truncated };
+      const result = { at: Date.now(), rows, titles, tags, cardTags, tagsError };
       await store.set(COLLECTION_KEY, result);
       // Possession exacte : les cartes de la collection sont à nous, les autres non (une carte vendue perd son ✓).
       const mine = new Set(rows.map((r) => r[1]));
@@ -2081,7 +2076,7 @@
   }
   const sellTick = () => locked("wme-sell-run", { ifAvailable: true }, sellNext).catch(() => {});
 
-  // ------------------------------------------------------------------ bilan, alerte paquets, suivi de collections
+  // ------------------------------------------------------------------ bilan, alerte paquets
   const noteDeals = (market) => locked("wme-deals", {}, async () => store.set(DEALS_KEY, recordDeals(await store.get(DEALS_KEY, null), market)));
   async function dealTick() {
     if (settings.dealBook === false) return;
@@ -2112,17 +2107,6 @@
     showPacks(packs ? { full: packs.stock >= packs.cap, stock: packs.stock, cap: packs.cap } : { full: false });
   }
   window.addEventListener("pagehide", () => { showPacks({ full: false }); store.set(PACK_READ_KEY, 0); });
-
-  async function panelSets() {
-    const collection = await readCollection(false);
-    const custom = String(await store.get(CUSTOM_SET_KEY, ""));
-    const sets = [{ id: "days", name: "Jours de l'année", titles: yearDays() },
-      { id: "elements", name: "Éléments chimiques", titles: WME_LISTS.elements },
-      { id: "countries", name: "Pays", titles: WME_LISTS.countries },
-      { id: "custom", name: "Ma liste", titles: custom.split("\n") }];
-    const owned = new Set(collection.rows.map((r) => collection.titles[r[1]]).filter(Boolean));
-    return { at: collection.at, truncated: Boolean(collection.truncated), custom, sets: setProgress(sets, owned) };
-  }
 
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
@@ -2469,7 +2453,6 @@
         : message.action === "sellQueueAdd" ? needLab("autoSell").then(() => queueSale(message.item || {})).then((count) => ({ ok: true, count }))
         : message.action === "sellQueueRemove" ? updateQueue((q) => { q.items = q.items.filter((i) => i.key !== message.key); }).then(() => ({ ok: true }))
         : message.action === "sellQueuePause" ? updateQueue((q) => { q.paused = message.on ? "en pause à ta demande" : ""; q.tries = 0; q.nextAt = 0; }).then(() => ({ ok: true }))
-        : message.action === "sets" ? panelSets().then((data) => ({ ok: true, ...data }))
         : message.action === "loadCardPrices" ? Promise.resolve((message.ids || []).slice(0, 5000).forEach((id) => want(String(id), "background")))
           .then(() => ({ ok: true }))
         : message.action === "tags" ? panelTags(message.source).then((t) => ({ ok: true, ...t }))
@@ -2619,7 +2602,7 @@
       if (!entry || Date.now() - entry.at > PRICE_KEEP_MS) delete prices[id];
     }
     // Restes des versions 0.x : liste des amis et cotes de la 0.1, onglet Familles, déblocage du marché.
-    chrome.storage.local.remove(["friends", "prices", "wmFamilies", "wmPackSync", "wmNeedVerify", "wmMarketTry", "wmMarketUnblock"]);
+    chrome.storage.local.remove(["friends", "prices", "wmFamilies", "wmPackSync", "wmCustomSet", "wmNeedVerify", "wmMarketTry", "wmMarketUnblock"]);
     scheduleBadges();
     pullBaselineEntry = await store.get(PULL_BASELINE_KEY, null);
     importPullBaseline();

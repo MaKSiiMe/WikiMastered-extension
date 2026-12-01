@@ -466,7 +466,6 @@ async function collectionView(first) {
     h("h3", {}, "Mes cartes les plus chères"),
     h("table", {}, ...sum.top.map((c) => h("tr", {}, h("td", {}, c.title), h("td", {}, rar(c.rarity)),
       h("td", { className: "num" }, `${c.sure ? "" : "≈ "}${wb(c.price)}`)))),
-    await setsBox(),
     await autoTagBox(),
     (await labActive("discardPanel")) ? await bulkDiscardBox() : null,
   ];
@@ -479,42 +478,6 @@ function collectionRarities(sum) {
     h("td", { className: "bar-cell" }, bar(r.copies, most),
       h("div", { className: "muted" }, `≈ ${wb(r.value)} WB${r.unpriced ? ` · ${fr(r.unpriced)} sans prix` : ""}`)),
     h("td", { className: "num" }, fr(r.copies)), h("td", { className: "num" }, pctText(r.copies, sum.copies)))));
-}
-
-// Suivi de collections : listes à titres exacts, avec les cartes manquantes. Construit une fois (l'onglet se redessine
-// toutes les 10 s sans refermer les listes ni effacer la saisie), les chiffres relus à chaque dessin.
-let setsNode = null;
-async function setsBox() {
-  if (!setsNode) {
-    const parts = new Map();
-    const note = h("p", { className: "muted" });
-    const input = h("textarea", { className: "wide", rows: 5, placeholder: "Un titre exact par ligne (ex. Mercure (chimie))",
-      on: { change: async () => { await chrome.storage.local.set({ wmCustomSet: input.value }); setsNode.follow(); } } });
-    const root = h("div", { className: "box" }, h("h3", {}, "Suivi de collections", info("Une carte compte quand ta collection a le titre exact " +
-      "de la liste, dans n'importe quelle rareté.\n« Ma liste » : écris les titres comme sur les cartes du site.")), note);
-    for (const id of ["days", "elements", "countries", "custom"]) {
-      const head = h("summary", {});
-      const meter = h("div", {});
-      const missing = h("p", { className: "muted" });
-      parts.set(id, { head, meter, missing });
-      root.append(meter, h("details", {}, head, missing, id === "custom" ? input : null));
-    }
-    root.follow = async () => {
-      const reply = await ask("panel", { action: "sets" });
-      if (!reply.ok) { note.textContent = reply.error; return; }
-      note.textContent = `D'après ta collection lue le ${dateTime(reply.at)}.` + (reply.truncated ? " Collection trop grande pour être lue en entier : résultat incomplet." : "");
-      if (document.activeElement !== input) input.value = reply.custom;
-      for (const set of reply.sets) {
-        const part = parts.get(set.id);
-        part.head.textContent = `${set.name} : ${fr(set.have)} / ${fr(set.total)}`;
-        fill(part.meter, set.total ? h("div", { className: "bar" }, h("span", { style: `width: ${pct(set.have, set.total).toFixed(1)}%` })) : null);
-        part.missing.textContent = !set.total ? "Liste vide." : set.missing.length ? `Manquantes : ${set.missing.join(" · ")}` : "Complète.";
-      }
-    };
-    setsNode = root;
-  }
-  setsNode.follow();
-  return setsNode;
 }
 
 // Étiquettes automatiques : thèmes lus sur Wikidata (cochés un par un), « Doublon », « GIF » (src/content.js, autoTag).
@@ -1382,7 +1345,7 @@ async function featuresView(state) {
     row("Bilan des achats et ventes", "Dépenses, recettes et solde par jour (onglet Enchères, Bilan).", send("dealBook", state.dealBook)),
     h("h3", {}, "Onglets du panneau"),
     row("Page", "Selon la page ouverte : paquets restants, cartes les plus chères, tes mises, la vitrine d'un ami, qui a une carte, les succès proches. Toujours affiché."),
-    row("Collection", "Valeur de ta collection par rareté, courbe de valeur, lecture des prix manquants, suivi de collections (jours, éléments, pays, ta liste), étiquettes automatiques.", tabBox("collection")),
+    row("Collection", "Valeur de ta collection par rareté, courbe de valeur, lecture des prix manquants, étiquettes automatiques.", tabBox("collection")),
     row("Filtres", "Chercher dans toute ta collection ou celle d'un ami : doublons, raretés, prix, étiquettes, souhaits, GIF, sans image.", tabBox("filters")),
     row("Souhaits", "Ta liste de souhaits chiffrée et les amis qui peuvent t'échanger les cartes. En option, retrait des cartes que tu possèdes (case dans l'onglet).", tabBox("wishes")),
     row("Enchères", "Tes mises, tes ventes, ce que tu as gagné, les bonnes affaires vues sur le marché.", tabBox("auctions")),
@@ -1457,7 +1420,6 @@ const DATA = [
   { key: "wmWishPruned", label: "Souhaits retirés (pour « Remettre »)", clear: false, backup: true },
   { key: "wmSellQueue", label: "Liste d'attente de vente", clear: true, backup: true },
   { key: "wmDeals", label: "Bilan des achats et ventes", clear: true, backup: true },
-  { key: "wmCustomSet", label: "Ma liste du suivi de collections", clear: false, backup: true },
 ];
 const kb = (bytes) => (bytes < 1024 ? `${bytes} o` : `${(bytes / 1024).toLocaleString("fr-FR", { maximumFractionDigits: bytes < 10240 ? 1 : 0 })} Ko`);
 

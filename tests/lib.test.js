@@ -511,14 +511,6 @@ test("paquets en stock : ce qui s'est régénéré depuis la dernière mise à j
   assert.equal(WME.packStock({}), null);
 });
 
-test("suivi de collections : titres exacts, casse et apostrophe courbe ignorées", () => {
-  assert.equal(WME.yearDays().length, 366);
-  assert.deepEqual([WME.yearDays()[0], WME.yearDays()[59]], ["1er janvier", "29 février"]);
-  const [set] = WME.setProgress([{ id: "x", name: "X", titles: ["1er janvier", "Côte d'Ivoire", "Mercure (chimie)", ""] }],
-    ["1er janvier", "Côte d’Ivoire", "Mercure", "1er janvier 2000"]);
-  assert.deepEqual(set, { id: "x", name: "X", total: 3, have: 2, missing: ["Mercure (chimie)"] });
-});
-
 test("bilan : enchères réglées notées une fois ; un trou dans l'historique fait repartir la période", () => {
   const now = new Date(2026, 11, 1, 12).getTime();
   const a = (id, at, final, status = "settled_sold") => ({ id, endAt: at, final, status, title: id, rarity: "C" });
