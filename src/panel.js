@@ -152,6 +152,15 @@ const nav = document.getElementById("tabs");
 for (const [key, t] of Object.entries(TABS)) {
   nav.append(h("button", { textContent: t.label, hidden: Boolean(t.hidden), on: { click: () => show(key) } }));
 }
+// Onglets décochés dans Réglages, Fonctionnalités. Page et Réglages restent toujours.
+const PANEL_OFF_KEY = "wmPanelOff"; // [clé d'onglet]
+const readPanelOff = async () => (await chrome.storage.local.get(PANEL_OFF_KEY))[PANEL_OFF_KEY] || [];
+async function applyPanelOff() {
+  const off = new Set(await readPanelOff());
+  Object.entries(TABS).forEach(([key, t], i) => { nav.children[i].hidden = Boolean(t.hidden) || off.has(key); });
+}
+applyPanelOff();
+chrome.storage.onChanged.addListener((changes, area) => { if (area === "local" && changes[PANEL_OFF_KEY]) applyPanelOff(); });
 
 function show(key) {
   tab = key;
@@ -180,24 +189,26 @@ async function draw(first) {
 const error = (reply) => [h("p", { className: "error" }, reply.error), h("button", { className: "act", on: { click: () => draw(true) } }, "Réessayer")];
 
 // ------------------------------------------------------------------ Page : selon la page ouverte du site. Partout : les
-// paquets restants. Puis ce qui sert là où tu es : dernier paquet (défausse), collection, marché, profil d'un ami ou
+// paquets restants. Puis ce qui sert là où tu es : collection, marché, profil d'un ami ou
 // offre d'échange, fiche d'une carte, succès. En bas, les prix de la page.
 async function pageView() {
   const [state, page] = await Promise.all([ask("state"), ask("panel", { action: "page" })]);
   if (!state || state.ok === false) return error(state || {});
   const p = page && page.ok ? page : { kind: "other" };
+  // Sur la page des paquets : rien qui dévoile les cartes avant que le joueur les ait retournées.
+  const opening = p.kind === "pulls";
   return [
     packsLine(p.packs),
     draftView(state.draft),
     p.sheet ? sheetBox(p.sheet) : null,
-    p.kind === "pulls" ? pullsBox(p.pack, state) : null,
+    opening ? h("p", { className: "muted" }, "Rien ici pendant l'ouverture, pour ne rien dévoiler. Le détail du paquet : onglet Paquets.") : null,
     p.kind === "collection" && p.collection ? collectionBox(p.collection) : null,
     p.kind === "market" && p.market ? marketBox(p.market) : null,
     p.friend ? friendBox(p.friend, p.kind === "profile" ? p.showcase : null, Boolean(state.draft)) : null,
     p.kind === "achievements" ? achievementsBox(p.achievements) : null,
-    h("h3", {}, "Prix sur la page"),
-    h("p", { className: "big" }, `≈ ${wb(state.value)} WB`),
-    h("p", { className: "muted" }, `Valeur des ${state.tiles} carte(s) avec un badge sur la page`,
+    !opening && h("h3", {}, "Prix sur la page"),
+    !opening && h("p", { className: "big" }, `≈ ${wb(state.value)} WB`),
+    !opening && h("p", { className: "muted" }, `Valeur des ${state.tiles} carte(s) avec un badge sur la page`,
       info("Prix = le « Prix moyen de la semaine » de la fiche de la carte, dans sa rareté.\n« ≈ » : il repose sur trop peu de ventes. « ⚠ » : une vente isolée " +
         "hors de proportion fausse celui du site (le prix habituel est affiché).\nAu survol d'un badge : ventes, âge du relevé, qui l'a fait.")),
     ...state.trades.map((t) => h("p", { className: "trade" }, t)),
@@ -248,7 +259,7 @@ function sheetBox(sh) {
           gapCell(a.bid, a, false), h("td", { className: "num" }, leftText(a.endAt))))));
 }
 
-// /pulls : le dernier paquet, avec la défausse carte par carte ou des doublons d'un coup.
+// Onglet Paquets : le paquet ouvert depuis le chargement de la page, avec la défausse carte par carte ou des doublons.
 function pullsBox(pack, state) {
   const rules = state.autoDiscard || {};
   const purge = WME.labOn(state.labs, "discardPanel");
@@ -262,7 +273,8 @@ function pullsBox(pack, state) {
     if (!reply.ok) await dialog({ title: "Défausse interrompue", lines: [reply.error], ok: "OK", cancel: "Fermer" });
     draw(false);
   };
-  const out = [h("h3", {}, pack ? `Dernier paquet · ${time(pack.at)}` : "Dernier paquet")];
+  const total = pack ? pack.cards.reduce((n, c) => n + (c.price || 0), 0) : 0;
+  const out = [h("h3", {}, pack ? `Dernier paquet · ${time(pack.at)} · ≈ ${wb(total)} WB` : "Dernier paquet")];
   if (!pack) out.push(h("p", { className: "muted" }, `Ouvre un paquet : ses cartes s'affichent ici${purge ? ", avec un bouton pour les défausser" : ""}.`));
   else {
     const seenIds = new Set();
@@ -722,7 +734,7 @@ let lastCriteria = { sort: "value-desc", price: "all", rarities: [], source: "me
 
 // Mise en vente d'un exemplaire en trop (ma collection) : prix de départ (la cote par défaut) et durée, puis confirmation.
 // Le formulaire s'ouvre sous la ligne de la carte ; un second clic le referme.
-function sellForm(item, row, cell, span = 5) {
+function sellForm(item, row, cell, span, can) {
   if (row.nextElementSibling && row.nextElementSibling.classList.contains("sell")) return row.nextElementSibling.remove();
   const amount = h("input", { type: "number", min: 1, step: 1, value: item.price ? Math.round(item.price) : "", className: "small wide-small" });
   const minutes = h("select", {}, ...DURATIONS.map(([m, l]) => h("option", { value: m, selected: m === 60 }, l)));
@@ -740,7 +752,15 @@ function sellForm(item, row, cell, span = 5) {
     status.textContent = " en vente sur le marché.";
     fill(cell, h("span", { className: "good" }, "en vente"));
   } } }, "Mettre en vente");
-  row.after(h("tr", { className: "sell" }, h("td", { colSpan: span }, "Mise de départ ", amount, " WB · durée ", minutes, " ", go, status)));
+  // Liste d'attente (autoSell) : sans prix, la cote au moment de la vente.
+  const later = h("button", { className: "act small", on: { click: async () => {
+    const reply = await ask("panel", { action: "sellQueueAdd",
+      item: { cardId: item.id, rarity: item.rarity, title: item.title, base: amount.value, minutes: Number(minutes.value) } });
+    status.textContent = reply.ok ? ` ajoutée à la liste d'attente (${reply.count}).` : ` ${reply.error}`;
+  } } }, "Ajouter à la file");
+  row.after(h("tr", { className: "sell" }, h("td", { colSpan: span }, "Mise de départ ", amount, " WB · durée ", minutes, " ",
+    can.now ? go : null, " ", can.queue ? later : null,
+    can.queue ? info("File : laisse le prix vide pour vendre à la cote du moment (seulement si elle est fiable).") : null, status)));
 }
 
 // Pseudo du profil ouvert dans l'onglet du site (/profile/<pseudo>), pour le proposer d'office.
@@ -862,7 +882,8 @@ async function filtersView() {
     // Tous les exemplaires de la carte (doublons) : « L · UR ×2 · SR✦ », 🔒 pour les favoris (verrouillés par le site).
     const variants = (i) => i.variants.map((v) => `${v.rarity}${v.shiny ? "✦" : ""}${v.copies > 1 ? ` ×${v.copies}` : ""}${v.starred ? " 🔒" : ""}`).join(" · ");
     const mine = c.source === "me";
-    const canSell = mine && await labActive("sellPanel");
+    const can = { now: mine && await labActive("sellPanel"), queue: mine && await labActive("autoSell") };
+    const canSell = can.now || can.queue;
     fill(results, 
       reply.source && h("p", { className: "muted" }, `Collection de ${reply.source}`),
       h("p", {}, `${fr(reply.count)} carte(s)${reply.count > reply.items.length ? ` (les ${fr(reply.items.length)} premières : menu « Afficher » pour plus)` : ""}`,
@@ -877,7 +898,7 @@ async function filtersView() {
             h("td", {}, i.title, i.variants.length > 1 || i.copies > 1 ? h("div", { className: "muted" }, variants(i)) : null),
             h("td", {}, rar(i.rarity, i.shiny), i.starred ? " 🔒" : "", i.unsure ? h("span", { className: "muted", title: "Le site ne dit pas si c'est un favori" }, " favori ?") : ""),
             h("td", { className: "num" }, i.copies === null ? "—" : fr(i.copies)), h("td", { className: "num" }, label(i)), mine ? cell : null);
-          if (canSell && i.sellCopy) cell.append(h("button", { className: "act small", title: "Mettre un exemplaire en vente", on: { click: () => sellForm(i, row, cell) } }, "Vendre"));
+          if (canSell && i.sellCopy) cell.append(h("button", { className: "act small", title: "Mettre un exemplaire en vente", on: { click: () => sellForm(i, row, cell, 5, can) } }, "Vendre"));
           return row;
         })));
   };
@@ -983,7 +1004,7 @@ async function packsView() {
   const refresh = async (st) => {
     const now = st || await ask("state");
     if (!now || now.ok === false) return;
-    fill(live, lastPack(now.pulls && now.pulls.last), todayRates(now.pulls && now.pulls.today),
+    fill(live, now.lastPack ? pullsBox(now.lastPack, now) : lastPack(now.pulls && now.pulls.last), todayRates(now.pulls && now.pulls.today),
       pullsRecap(now.pulls) || h("p", { className: "muted" }, "Aucun paquet ouvert noté pour l'instant."), clickStatus(now));
   };
   await refresh(state);
@@ -1094,6 +1115,8 @@ async function auctionsView() {
     h("button", { className: auctionSide === key ? "on" : "", role: "tab", ariaSelected: String(auctionSide === key),
       on: { click: () => { auctionSide = key; draw(true); } } }, label)));
   const live = h("div", {}, h("p", { className: "muted" }, "Lecture de tes enchères…"));
+  const can = { now: await labActive("sellPanel"), queue: await labActive("autoSell") };
+  const queue = h("div", {});
   const stamp = h("span", { className: "muted" });
   let force = false;
   const refresh = async () => {
@@ -1101,12 +1124,13 @@ async function auctionsView() {
     force = false;
     stamp.textContent = m.ok ? ` lu à ${time(m.at)}` : "";
     fill(live, ...(auctionSide === "buy" ? buyLive(state, m) : sellLive(m)));
+    if (auctionSide === "sell" && can.queue) fill(queue, await sellQueueBox(refresh));
   };
   const again = h("button", { className: "act small", on: { click: () => { force = true; refresh(); } } }, "Relire");
   refresh();
   const timer = setInterval(() => (live.isConnected ? refresh() : clearInterval(timer)), 5e3);
-  return [seg, h("p", { className: "muted" }, "Tes enchères sur le marché du site", stamp, again), live,
-    ...(auctionSide === "buy" ? await buyStatic() : (await labActive("sellPanel")) ? await sellStatic() : [])];
+  return [seg, h("p", { className: "muted" }, "Tes enchères sur le marché du site", stamp, again), live, queue,
+    ...(auctionSide === "buy" ? await buyStatic() : can.now || can.queue ? await sellStatic(can) : [])];
 }
 
 function buyLive(state, m) {
@@ -1179,9 +1203,31 @@ function sellLive(m) {
   ];
 }
 
+// Liste d'attente de la vente automatique (src/content.js, sellNext) : lue dans le stockage, modifiée par le content script.
+async function sellQueueBox(refresh) {
+  const { wmSellQueue: q = {} } = await chrome.storage.local.get("wmSellQueue");
+  const items = q.items || [];
+  const act = async (action, extra) => { await ask("panel", { action, ...extra }); refresh(); };
+  const duration = (m) => (DURATIONS.find(([d]) => d === m) || [0, `${m} min`])[1];
+  return h("div", { className: "box" },
+    h("h3", {}, `Liste d'attente (${items.length})`, info("Dès qu'un créneau de vente est libre, la première carte possible de la liste part aux enchères, " +
+      "sans confirmation. Il faut un onglet du site ouvert.\nToujours un exemplaire en trop, jamais un favori ni un shiny. Une invendue n'est pas remise " +
+      "dans la liste.\nAjouter : bouton « Vendre » d'une carte, puis « Ajouter à la file ».")),
+    q.paused ? h("p", { className: "warn" }, `En pause : ${q.paused}`) : null,
+    items.length ? h("table", {}, h("tr", {}, h("th", {}, "Carte"), h("th", { className: "num" }, "Mise"), h("th", { className: "num" }, "Durée"), h("th", {})),
+      ...items.map((i) => h("tr", {},
+        h("td", {}, i.title, " ", rar(i.rarity), q.notes && q.notes[i.key] ? h("div", { className: "muted" }, q.notes[i.key]) : null),
+        h("td", { className: "num" }, i.base ? wb(i.base) : "cote"), h("td", { className: "num" }, duration(i.minutes)),
+        h("td", {}, h("button", { className: "act small", on: { click: () => act("sellQueueRemove", { key: i.key }) } }, "Retirer")))))
+      : h("p", { className: "muted" }, "Vide. Ajoute des cartes avec « Vendre », ci-dessous ou dans l'onglet Filtres."),
+    items.length || q.paused ? h("button", { className: "act small", on: { click: () => act("sellQueuePause", { on: !q.paused }) } }, q.paused ? "Reprendre" : "Mettre en pause") : null,
+    q.log && q.log.length ? h("p", { className: "muted" }, "Parties : " +
+      q.log.slice(0, 5).map((s) => `${s.title} ${s.rarity} à ${wb(s.base)} (${time(s.at)})`).join(" · ")) : null);
+}
+
 // Doublons à vendre : mes cartes en plusieurs exemplaires, les plus chères d'abord, avec le formulaire de vente (prix
 // de départ proposé : la cote). Même règle que l'onglet Filtres : jamais un favori ni un shiny.
-async function sellStatic() {
+async function sellStatic(can) {
   const reply = await ask("panel", { action: "filter", criteria: { source: "me", duplicates: true, sort: "value-desc", price: "all", rarities: [], tags: [] } });
   const head = [h("h3", {}, "Doublons à vendre", info("Un exemplaire en trop (ni favori ni shiny), mis aux enchères comme avec le bouton du " +
     "site.\nPrix de départ proposé : la cote de la carte dans sa rareté."))];
@@ -1193,7 +1239,7 @@ async function sellStatic() {
       const cell = h("td", {});
       const row = h("tr", {}, h("td", {}, i.title, " ", rar(i.rarity)), h("td", { className: "num", title: "Exemplaires de la carte, toutes raretés" }, fr(i.variants.reduce((n, v) => n + v.copies, 0))),
         h("td", { className: "num" }, i.state === "price" ? `${i.sure ? "" : "≈ "}${wb(i.price)}` : i.state === "never" ? "jamais vendue" : "?"), cell);
-      cell.append(h("button", { className: "act small", on: { click: () => sellForm(i, row, cell, 4) } }, "Vendre"));
+      cell.append(h("button", { className: "act small", on: { click: () => sellForm(i, row, cell, 4, can) } }, "Vendre"));
       return row;
     })),
   reply.count > items.length ? h("p", { className: "muted" }, "Les autres : onglet Filtres, case Doublons.") : null];
@@ -1201,24 +1247,22 @@ async function sellStatic() {
 
 // ------------------------------------------------------------------ Réglages (construits une fois : pas de
 // rafraîchissement automatique, un champ en cours de saisie n'est jamais effacé)
+let settingsSide = "general";
 async function settingsView() {
   const state = await ask("state");
   if (!state || state.ok === false) return error(state || {});
+  const seg = h("div", { className: "seg", role: "tablist" }, ...[["general", "Général"], ["features", "Fonctionnalités"]].map(([key, label]) =>
+    h("button", { className: settingsSide === key ? "on" : "", role: "tab", ariaSelected: String(settingsSide === key),
+      on: { click: () => { settingsSide = key; draw(true); } } }, label)));
+  if (settingsSide === "features") return [seg, ...(await featuresView(state))];
   const minSales = h("input", { type: "number", min: 1, max: 50, step: 1, value: state.minSales, className: "small" });
   minSales.addEventListener("change", async () => {
     const reply = await ask("minSales", { value: minSales.value });
     if (reply && reply.minSales) minSales.value = reply.minSales;
   });
   return [
-    h("h3", {}, "Sur les cartes"),
-    h("label", {}, h("input", { type: "checkbox", checked: state.badges, on: { change: (e) => ask("badges", { on: e.target.checked }) } }), " Badges de prix"),
-    h("label", {}, h("input", { type: "checkbox", checked: Boolean(state.images), on: { change: (e) => {
-      if (!e.target.checked) return ask("images", { on: false });
-      const box = e.target;
-      requestAccess([]).then((granted) => (granted ? ask("images", { on: true }) : (box.checked = false)), () => { box.checked = false; });
-    } } }),
-      " Images Wikipédia pour les cartes sans image", info("Une carte sans image reçoit la vignette de son article Wikipédia. Seul le titre de ces cartes " +
-        "est envoyé à Wikipédia, sans rien d'autre. Jamais pour une image masquée par le site.")),
+    seg,
+    h("h3", {}, "Prix"),
     h("label", {}, "Prix fiable à partir de ", minSales, " vente(s) dans la semaine (sinon « ≈ »)"),
     h("h3", {}, "Cache des prix"),
     h("button", { className: "act", on: { click: async (e) => {
@@ -1231,7 +1275,43 @@ async function settingsView() {
     h("h3", {}, "Données gardées par l'extension"),
     await dataSection(),
     ...((await labActive("sharedPrices")) ? await sharedSection() : []),
-    h("h3", {}, "Fonctions avancées", info("Ce qui agit sur ton compte à ta place : ouvrir les paquets, défausser, vendre, partager les prix. " +
+  ];
+}
+
+// ------------------------------------------------------------------ Fonctionnalités : tout ce que l'extension sait
+// faire, expliqué, avec une case quand ça se coupe ou s'active.
+async function featuresView(state) {
+  const off = new Set(await readPanelOff());
+  // Une ligne : case (ou rien), nom, explication visible.
+  const row = (label, text, control) => h("div", { className: "feature" },
+    h("label", {}, control || null, control ? " " : null, h("b", {}, label)), h("p", { className: "muted" }, text));
+  const box = (checked, change) => h("input", { type: "checkbox", checked, on: { change } });
+  const send = (type, checked) => box(checked, (e) => ask(type, { on: e.target.checked }));
+  const tabBox = (key) => box(!off.has(key), async (e) => {
+    const now = new Set(await readPanelOff());
+    if (e.target.checked) now.delete(key); else now.add(key);
+    await chrome.storage.local.set({ [PANEL_OFF_KEY]: [...now] });
+  });
+  const images = box(Boolean(state.images), (e) => {
+    if (!e.target.checked) return ask("images", { on: false });
+    const input = e.target;
+    requestAccess([]).then((granted) => (granted ? ask("images", { on: true }) : (input.checked = false)), () => { input.checked = false; });
+  });
+  return [
+    h("p", { className: "muted" }, "Tout ce que l'extension sait faire. Coche ce que tu veux utiliser."),
+    h("h3", {}, "Sur les pages du site"),
+    row("Badges de prix", "Le prix moyen de la semaine sur chaque carte affichée, dans sa rareté (« ≈ » : peu de ventes ; « ⚠ » : prix faussé par une vente isolée).", send("badges", state.badges)),
+    row("Bilan des échanges", "Ce que chaque côté donne et qui y gagne, sur les échanges et pendant que tu composes une offre. Demande les badges.", send("trades", state.tradeInfo)),
+    row("Bonne affaire et surcoté", "Sur le marché, l'écart à la cote à côté du prix des enchères.", send("deals", Boolean(state.deals))),
+    row("Images Wikipédia", "Une carte sans image reçoit la vignette de son article. Seul son titre est envoyé à Wikipédia.", images),
+    h("h3", {}, "Onglets du panneau"),
+    row("Page", "Selon la page ouverte : paquets restants, cartes les plus chères, tes mises, la vitrine d'un ami, qui a une carte, les succès proches. Toujours affiché."),
+    row("Collection", "Valeur de ta collection par rareté, courbe de valeur, lecture des prix manquants, étiquettes automatiques.", tabBox("collection")),
+    row("Filtres", "Chercher dans toute ta collection ou celle d'un ami : doublons, raretés, prix, étiquettes, souhaits, GIF, sans image.", tabBox("filters")),
+    row("Souhaits", "Ta liste de souhaits chiffrée et les amis qui peuvent t'échanger les cartes. En option, retrait des cartes que tu possèdes (case dans l'onglet).", tabBox("wishes")),
+    row("Enchères", "Tes mises, tes ventes, ce que tu as gagné, les bonnes affaires vues sur le marché.", tabBox("auctions")),
+    row("Paquets", "Le dernier paquet, les taux du jour et le récap de tous tes paquets.", tabBox("packs")),
+    h("h3", {}, "Fonctions avancées", info("Ce qui agit sur ton compte à ta place, ou envoie des prix à un serveur. " +
       "Tout est coupé par défaut ; chaque fonction s'active par sa case, après un avertissement à accepter.")),
     await labsSection(),
   ];
@@ -1260,9 +1340,8 @@ async function labsSection() {
       if (box.checked && !await labWarning(lab)) { box.checked = false; return; }
       const now = await readLabs();
       await save({ on: box.checked ? [...new Set([...now.on, lab.id])] : now.on.filter((x) => x !== lab.id) });
-      if (lab.id === "sharedPrices") draw(true); // ses réglages apparaissent ou disparaissent plus haut
     } } });
-    return h("div", {}, h("label", {}, box, ` ${lab.label}`, info(lab.detail)));
+    return h("div", { className: "feature" }, h("label", {}, box, " ", h("b", {}, lab.label)), h("p", { className: "muted" }, lab.detail));
   }));
 }
 
@@ -1287,7 +1366,7 @@ function labWarning(lab) {
 // Tout vit dans chrome.storage.local, propre à l'extension. La sauvegarde garde ce qui ne se relit pas sur le site
 // (réglages, récap des paquets, courbe de valeur, relevé des refus) ; le cache des prix et la collection se relisent.
 const DATA = [
-  { key: "prices-v2", label: "Cache des prix", clear: true, backup: false },
+  { key: "prices-v2", label: "Cache des prix", clear: true, backup: true },
   { key: "wmCollection", label: "Collection (relue toutes les 12 h)", clear: true, backup: false },
   { key: "wmOwned", label: "Cartes possédées ou non (« ✓ »)", clear: true, backup: false },
   { key: "wmPulls", label: "Récap des paquets", clear: false, backup: true },
@@ -1297,6 +1376,10 @@ const DATA = [
   { key: "settings", label: "Réglages", clear: false, backup: true },
   { key: "shared", label: "Prix partagés : adresse et jeton", clear: false, backup: true },
   { key: "wmLabs", label: "Fonctions avancées cochées", clear: false, backup: true },
+  { key: "wmPanelOff", label: "Onglets masqués", clear: false, backup: true },
+  { key: "wmBulkDiscard", label: "Règles de la défausse en masse", clear: false, backup: true },
+  { key: "wmWishPruned", label: "Souhaits retirés (pour « Remettre »)", clear: false, backup: true },
+  { key: "wmSellQueue", label: "Liste d'attente de vente", clear: true, backup: true },
 ];
 const kb = (bytes) => (bytes < 1024 ? `${bytes} o` : `${(bytes / 1024).toLocaleString("fr-FR", { maximumFractionDigits: bytes < 10240 ? 1 : 0 })} Ko`);
 
@@ -1332,8 +1415,12 @@ async function dataSection() {
       const data = Object.fromEntries(Object.entries((parsed && parsed.data) || {}).filter(([k]) => allowed.has(k)));
       if (!Object.keys(data).length) throw new Error("aucune donnée WikiMastered dans ce fichier");
       if (!await dialog({ title: "Restaurer", lines: [`Remplacer ${Object.keys(data).length} donnée(s) par celles de la sauvegarde du ${String(parsed.at || "?").slice(0, 10)} ?`], ok: "Restaurer" })) return;
+      // Une file restaurée attend un « Reprendre » : elle a pu partir d'un autre navigateur depuis la sauvegarde.
+      if (data.wmSellQueue) data.wmSellQueue = { ...data.wmSellQueue, paused: "restaurée d'une sauvegarde : vérifie-la avant de reprendre" };
       await chrome.storage.local.set(data);
-      status.textContent = "Sauvegarde restaurée. Recharge la page du site pour qu'elle la prenne en compte.";
+      // Les onglets du site gardent l'ancien état en mémoire : rechargés tout de suite pour ne pas le réécrire.
+      for (const t of await chrome.tabs.query({ url: ["https://www.wiki-masters.com/*", "https://wiki-masters.com/*"] })) chrome.tabs.reload(t.id);
+      status.textContent = "Sauvegarde restaurée.";
       draw(true);
     } catch (err) {
       status.textContent = `Restauration impossible : ${err.message}`;
@@ -1343,8 +1430,9 @@ async function dataSection() {
     h("table", {}, ...rows, h("tr", {}, h("td", {}, h("b", {}, "Total")), h("td", { className: "num" }, kb(total)), h("td", {}))),
     h("button", { className: "act", on: { click: exportData } }, "Sauvegarder (JSON)"), " ",
     h("button", { className: "act", on: { click: () => picker.click() } }, "Restaurer…"), picker,
-    info("À quoi sert la sauvegarde : changer de navigateur ou d'ordinateur, ou réinstaller l'extension, sans perdre ce que le site ne garde " +
-      "pas : ton récap des paquets, ta courbe de valeur et tes réglages. Les prix et la collection se relisent d'eux-mêmes."),
+    info("À quoi sert la sauvegarde : changer de navigateur ou d'ordinateur, ou passer à la version de la boutique, sans perdre ton récap des " +
+      "paquets, ta courbe de valeur, tes réglages et les prix déjà lus.\nDans l'ancienne extension : « Sauvegarder ». Dans la nouvelle : " +
+      "« Restaurer… ». Puis désactive l'ancienne : les deux ensemble doubleraient les badges et les actions."),
     status);
 }
 

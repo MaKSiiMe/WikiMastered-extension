@@ -998,15 +998,53 @@ const WME = (() => {
     { id: "discardOnOpen", label: "Défausse à l'ouverture des paquets",
       detail: "À chaque paquet ouvert, les cartes qui répondent à tes règles (onglet Paquets) sont défaussées tout de suite, contre 1 WB chacune. C'est définitif." },
     { id: "discardPanel", label: "Défausse depuis le panneau",
-      detail: "Boutons « Défausser » du dernier paquet (onglet Page) et défausse en masse (onglet Collection). Une carte défaussée est perdue." },
+      detail: "Boutons « Défausser » du dernier paquet (onglet Paquets) et défausse en masse (onglet Collection). Une carte défaussée est perdue." },
     { id: "sellPanel", label: "Mise en vente depuis le panneau",
       detail: "Bouton « Vendre » (onglets Filtres et Enchères) : met un exemplaire en trop aux enchères sur le marché du site." },
+    { id: "autoSell", label: "Vente automatique (liste d'attente)",
+      detail: "Les cartes de ta liste d'attente (onglet Enchères, Vente) sont mises aux enchères dès qu'un créneau de vente se libère, sans confirmation. Il faut un onglet du site ouvert." },
     { id: "sharedPrices", label: "Prix partagés",
       detail: "Les prix lus sont déposés sur un serveur commun et repris de lui (adresse et jeton à demander au développeur)." },
   ];
   /** Une fonction avancée ne tourne que cochée. */
   function labOn(labs, id) {
     return Boolean(labs && Array.isArray(labs.on) && labs.on.includes(id));
+  }
+
+  // ------------------------------------------------------------------ vente automatique (liste d'attente)
+  /**
+   * Prochaine vente de la liste d'attente. items : [{ key, cardId, rarity, base (WB, ou null : la cote au moment de la
+   * vente) }], dans l'ordre ; rows : la collection (voir filterCollection) ; selling : mes ventes en cours
+   * (myMarketIn) ; max : nombre de ventes que le site permet ; priceInfo comme filterCollection.
+   * Mêmes règles que le bouton « Vendre » : un exemplaire en trop, ni favori ni shiny. Une carte déjà en vente dans
+   * cette rareté attend la fin de la première. Une entrée qui ne peut pas partir est passée, avec sa raison.
+   * -> { pick: { key, copy, base } | null, notes: { [key]: raison } }
+   */
+  function sellPlan(items, rows, selling, max, priceInfo) {
+    const notes = {};
+    if (!max || selling.length >= max) return { pick: null, notes };
+    const onSale = new Set(selling.map((a) => `${a.cardId}|${a.rarity}`));
+    for (const item of items) {
+      const mine = rows.filter((r) => r[1] === item.cardId);
+      const total = mine.reduce((n, r) => n + (Math.max(1, Number(r[3]) || 1)), 0);
+      const row = mine.find((r) => r[2] === item.rarity && !r[4] && !r[5]);
+      if (onSale.has(`${item.cardId}|${item.rarity}`)) notes[item.key] = "déjà en vente : partira après";
+      else if (total < 2) notes[item.key] = "plus d'exemplaire en trop";
+      else if (!row) notes[item.key] = "exemplaire en favori, shiny ou absent";
+      else {
+        let base = item.base;
+        if (!base) {
+          const price = priceInfo(item.cardId, item.rarity);
+          if (!price || price.state !== "price" || !price.sure) {
+            notes[item.key] = "cote pas assez fiable : donne un prix";
+            continue;
+          }
+          base = Math.max(1, Math.round(price.avg));
+        }
+        return { pick: { key: item.key, copy: row[0], base }, notes };
+      }
+    }
+    return { pick: null, notes };
   }
 
   // ------------------------------------------------------------------ étiquettes automatiques (thèmes, doublons, GIF)
@@ -1196,7 +1234,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { LABS, labOn, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { LABS, labOn, sellPlan, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

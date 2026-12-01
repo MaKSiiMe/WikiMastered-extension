@@ -6,6 +6,12 @@
 // bouton « Activer » pour une fonction avancée (elle a son avertissement). option : réglage qu'un bouton « Activer » allume
 // (message au content script).
 const WME_NEWS = [
+  { version: "1.3.0", items: [
+    { text: "Réglages, Fonctionnalités : tout ce que l'extension sait faire, expliqué, avec une case pour garder seulement ce que tu utilises." },
+    { text: "Paquets : le dernier paquet ne s'affiche plus dans l'onglet Page, pour ne rien dévoiler pendant l'ouverture. Il est dans l'onglet Paquets, avec la défausse." },
+    { text: "Enchères, Vente : vente automatique (fonction avancée). Mets des cartes en liste d'attente, elles partent aux enchères dès qu'un créneau se libère." },
+    { text: "Réglages : la sauvegarde reprend aussi les prix déjà lus. Pratique pour passer à la version du Chrome Web Store." },
+  ] },
   { version: "1.2.0", items: [
     { text: "Réglages : les fonctions avancées (ouverture auto des paquets, défausse, mise en vente, prix partagés) sont accessibles à tous, plus besoin de code. Coupées par défaut, chacune s'active par sa case, après un avertissement." },
   ] },

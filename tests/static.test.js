@@ -50,3 +50,12 @@ for (const file of ["lib.js", "content.js", "panel.js", "background.js", "inject
     assert.deepEqual(missing, [], `appelées sans déclaration dans src/${file} : ${missing.join(", ")}`);
   });
 }
+
+// Une chaîne coupée par un vrai saut de ligne casse tout le panneau sans qu'aucun autre test ne le voie.
+test("tous les scripts de src/ se compilent", () => {
+  const vm = require("node:vm");
+  const dir = path.join(__dirname, "..", "src");
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".js"))) {
+    assert.doesNotThrow(() => new vm.Script(fs.readFileSync(path.join(dir, file), "utf8"), { filename: file }), file);
+  }
+});
