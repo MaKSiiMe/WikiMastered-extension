@@ -6,21 +6,14 @@
 // bouton « Activer » pour une fonction avancée (elle a son avertissement). option : réglage qu'un bouton « Activer » allume
 // (message au content script).
 const WME_NEWS = [
-  { version: "1.5.1", items: [
-    { text: "Collection : le suivi de collections de la 1.5.0 est retiré. Pour suivre les cartes que tu veux, il y a l'onglet Souhaits." },
-  ] },
-  { version: "1.5.0", items: [
-    { text: "Icône : le nombre de paquets s'affiche en orange quand le stock est plein, avec un onglet du site ouvert." },
-    { text: "Enchères, Bilan : tes achats, tes ventes et le solde, par jour." },
-  ] },
-  { version: "1.3.1", items: [
-    { text: "Collection : la répartition par rareté a ses barres, comme dans l'onglet Paquets." },
-  ] },
   { version: "1.3.0", items: [
     { text: "Réglages, Fonctionnalités : tout ce que l'extension sait faire, expliqué, avec une case pour garder seulement ce que tu utilises." },
     { text: "Paquets : le dernier paquet ne s'affiche plus dans l'onglet Page, pour ne rien dévoiler pendant l'ouverture. Il est dans l'onglet Paquets, avec la défausse." },
     { text: "Enchères, Vente : vente automatique (fonction avancée). Mets des cartes en liste d'attente, elles partent aux enchères dès qu'un créneau se libère." },
-    { text: "Réglages : la sauvegarde reprend aussi les prix déjà lus. Pratique pour passer à la version du Chrome Web Store." },
+    { text: "Enchères, Bilan : tes achats, tes ventes et le solde, par jour." },
+    { text: "Icône : le nombre de paquets s'affiche en orange quand le stock est plein, avec un onglet du site ouvert." },
+    { text: "Collection : la répartition par rareté a ses barres, comme dans l'onglet Paquets." },
+    { text: "Réglages : la sauvegarde reprend aussi les prix déjà lus." },
   ] },
   { version: "1.2.0", items: [
     { text: "Réglages : les fonctions avancées (ouverture auto des paquets, défausse, mise en vente, prix partagés) sont accessibles à tous, plus besoin de code. Coupées par défaut, chacune s'active par sa case, après un avertissement." },
