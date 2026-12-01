@@ -69,3 +69,18 @@ test("lecture ouverte sans jeton et sans écriture ; dépôt et compteurs au jet
   assert.equal((await call("/v1/history?ids=a")).status, 429);
   assert.equal((await call("/v1/history?ids=a", { headers: { authorization: "Bearer s3cr3t" } })).status, 200); // pas de limite au jeton
 });
+
+test("ventes shiny : prix entier, rareté connue, date plausible ; dépôt au jeton, lecture ouverte", async () => {
+  const { cleanSale } = await import("../server/src/logic.js");
+  const now = 1_800_000_000_000;
+  const sale = { auction_id: "a-1", card_id: "c", rarity: "L", price: 9000, ended_at: now - 1000 };
+  assert.deepEqual(cleanSale(sale, now), { auctionId: "a-1", cardId: "c", rarity: "L", price: 9000, endedAt: now - 1000 });
+  for (const bad of [{ price: 0 }, { price: 1.5 }, { rarity: "X" }, { ended_at: now + 3600e3 }, { ended_at: now - 200 * 86400e3 }, { card_id: "a/b" }]) {
+    assert.equal(cleanSale({ ...sale, ...bad }, now), null);
+  }
+  const { default: worker } = await import("../server/src/worker.js");
+  const statement = { bind: () => statement, all: async () => ({ results: [] }) };
+  const env = { TOKENS: '{"s3cr3t":"bot"}', DB: { prepare: () => statement, batch: async () => [] } };
+  assert.equal((await worker.fetch(new Request("https://x.test/v1/shiny?since=0"), env)).status, 200);
+  assert.equal((await worker.fetch(new Request("https://x.test/v1/shiny", { method: "POST", body: "{}" }), env)).status, 401);
+});

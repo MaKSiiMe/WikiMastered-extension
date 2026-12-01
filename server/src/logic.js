@@ -42,6 +42,19 @@ export function cleanItem(item, now) {
   return { id: String(item.id), readAt, body };
 }
 
+export const SHINY_KEEP_DAYS = 180; // ventes shiny : rares, gardées plus longtemps
+const RARITIES = new Set(["C", "PC", "R", "SR", "UR", "L"]);
+
+/** Vente shiny envoyée : { auction_id, card_id, rarity, price, ended_at (ms) }. -> nettoyée, ou null. */
+export function cleanSale(item, now) {
+  if (!item || typeof item !== "object" || !ID.test(String(item.auction_id || "")) || !ID.test(String(item.card_id || ""))) return null;
+  const price = Number(item.price);
+  const endedAt = Math.floor(Number(item.ended_at));
+  if (!RARITIES.has(item.rarity) || !Number.isInteger(price) || price < 1 || price > 1e9) return null;
+  if (!Number.isFinite(endedAt) || endedAt > now + 60e3 || now - endedAt > SHINY_KEEP_DAYS * 86400e3) return null;
+  return { auctionId: String(item.auction_id), cardId: String(item.card_id), rarity: item.rarity, price, endedAt };
+}
+
 /** Jeton -> nom du participant, d'après le secret TOKENS ({ "<jeton>": "maxime-ext", … }). null si inconnu. */
 export function participant(tokens, authorization) {
   const match = /^Bearer\s+(\S+)$/i.exec(String(authorization || ""));

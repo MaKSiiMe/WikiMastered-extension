@@ -10,7 +10,7 @@
 // wrangler.toml) ; rien n'est écrit pour une lecture anonyme. Déposer et lire les compteurs demandent
 // « Authorization: Bearer <jeton> » ; les jetons vivent dans le secret TOKENS (JSON { "<jeton>": "<nom>" }), jamais
 // dans le dépôt.
-import { cleanItem, day, KEEP_DAYS, MAX_CHANGES, MAX_IDS, parseIds, parseMaxAge, parseSince, participant } from "./logic.js";
+import { cleanItem, cleanSale, SHINY_KEEP_DAYS, day, KEEP_DAYS, MAX_CHANGES, MAX_IDS, parseIds, parseMaxAge, parseSince, participant } from "./logic.js";
 
 // CORS : l'extension appelle le serveur sans demander d'autorisation de plus au navigateur. Pas de cookie.
 const CORS = {
@@ -97,6 +97,33 @@ async function getChanges(env, who, url, now) {
   return json({ who, now, items, more });
 }
 
+async function postShiny(env, who, request, now) {
+  let payload;
+  try {
+    payload = await request.json();
+  } catch (_) {
+    return json({ error: "JSON attendu" }, 400);
+  }
+  const raw = Array.isArray(payload && payload.items) ? payload.items.slice(0, MAX_IDS) : [];
+  const sales = raw.map((item) => cleanSale(item, now)).filter(Boolean);
+  if (sales.length) {
+    // Une vente finie ne change plus : la première déposée reste.
+    const insert = env.DB.prepare("INSERT OR IGNORE INTO shiny_sales (auction_id, card_id, rarity, price, ended_at, added_at, added_by) " +
+      "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)");
+    await env.DB.batch(sales.map((s) => insert.bind(s.auctionId, s.cardId, s.rarity, s.price, s.endedAt, now, who)));
+  }
+  return json({ who, accepted: sales.length, rejected: raw.length - sales.length });
+}
+
+// Ventes shiny déposées depuis `since` : [[enchère, carte, rareté, prix, fin, dépôt]], les plus anciennes d'abord.
+async function getShiny(env, who, url, now) {
+  const since = Math.max(0, Math.floor(Number(url.searchParams.get("since")) || 0));
+  const { results } = await env.DB.prepare("SELECT auction_id, card_id, rarity, price, ended_at, added_at FROM shiny_sales " +
+    "WHERE added_at > ?1 ORDER BY added_at ASC LIMIT ?2").bind(since, MAX_CHANGES + 1).all();
+  const items = results.slice(0, MAX_CHANGES).map((r) => [r.auction_id, r.card_id, r.rarity, r.price, r.ended_at, r.added_at]);
+  return json({ who, now, items, more: results.length > MAX_CHANGES });
+}
+
 async function getStats(env, who, url, now) {
   const days = Math.min(90, Math.max(1, Math.floor(Number(url.searchParams.get("days")) || 7)));
   const from = day(now - (days - 1) * 86400e3);
@@ -114,7 +141,7 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     const authorization = request.headers.get("authorization");
     const who = participant(tokens(env), authorization);
-    const open = request.method === "GET" && (url.pathname === "/v1/history" || url.pathname === "/v1/changes");
+    const open = request.method === "GET" && ["/v1/history", "/v1/changes", "/v1/shiny"].includes(url.pathname);
     // Un jeton présenté mais inconnu est refusé, même en lecture : son porteur doit le savoir.
     if (!who && (authorization || !open)) return json({ error: "jeton inconnu" }, 401);
     if (!who && env.LIMIT) {
@@ -125,6 +152,8 @@ export default {
     try {
       if (url.pathname === "/v1/history" && request.method === "GET") return await getHistory(env, who, url, now);
       if (url.pathname === "/v1/history" && request.method === "POST") return await postHistory(env, who, request, now);
+      if (url.pathname === "/v1/shiny" && request.method === "GET") return await getShiny(env, who, url, now);
+      if (url.pathname === "/v1/shiny" && request.method === "POST") return await postShiny(env, who, request, now);
       if (url.pathname === "/v1/stats" && request.method === "GET") return await getStats(env, who, url, now);
       if (url.pathname === "/v1/changes" && request.method === "GET") return await getChanges(env, who, url, now);
       return json({ error: "route inconnue" }, 404);
@@ -139,6 +168,7 @@ export default {
     const now = Date.now();
     await env.DB.batch([
       env.DB.prepare("DELETE FROM history WHERE read_at < ?1").bind(now - KEEP_DAYS * 86400e3),
+      env.DB.prepare("DELETE FROM shiny_sales WHERE ended_at < ?1").bind(now - SHINY_KEEP_DAYS * 86400e3),
       env.DB.prepare("DELETE FROM stats WHERE day < ?1").bind(day(now - 90 * 86400e3)),
     ]);
   },

@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, sellPlan, packStock, recordDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -60,6 +60,8 @@
   const DEALS_MS = 10 * 60e3;           // enchères relues au plus tard toutes les 10 min, onglet du site ouvert
   const PACK_READ_KEY = "wmPackRead";   // date de la dernière lecture du profil pour l'alerte, tous onglets
   const PACK_READ_MS = 45e3;
+  const SHINY_KEY = "wmShiny";          // ventes shiny réelles reçues du serveur commun (addShiny, src/lib.js)
+  const SHINY_SYNC_MS = 10 * 60e3;
   const SELL_KEY = "wmSellQueue";       // liste d'attente de vente : { items, paused, nextAt, tries, notes, log }
   const SELL_TICK_MS = 15e3;            // la file est regardée toutes les 15 s…
   const SELL_CHECK_MS = 60e3;           // … mais le marché relu au plus une fois par minute
@@ -406,6 +408,7 @@
   // un participant (une autre extension, un bot) l'a lue : une requête pour toute la page. Chaque lecture faite sur le
   // site y est déposée en retour par un participant qui a un jeton. On n'envoie que l'identifiant de la carte et son historique de prix : ni pseudo, ni
   // cookie, ni collection.
+  let shinyBook = { since: 0, sales: {}, read: 0 };
   let sharedOn = false;
   let sharedWrite = false; // un jeton : les lectures faites ici sont aussi déposées
   let sharedSig = "";
@@ -492,6 +495,23 @@
       scheduleBadges();
     }
     return taken;
+  }
+
+  // Ventes shiny : seulement les nouvelles depuis la dernière fois, au plus toutes les 10 min, tous onglets confondus.
+  async function syncShiny() {
+    if (!sharedOn) return;
+    let book = await store.get(SHINY_KEY, shinyBook);
+    if (Date.now() - (book.read || 0) < SHINY_SYNC_MS) return;
+    await store.set(SHINY_KEY, { ...book, read: Date.now() });
+    for (let page = 0; page < 10; page++) {
+      const reply = await shared({ type: "shared-shiny", since: book.since });
+      if (reply.error) return;
+      book = { ...addShiny(book, reply.items), read: Date.now() };
+      if (!reply.more) break;
+    }
+    shinyBook = book;
+    await store.set(SHINY_KEY, book);
+    scheduleBadges();
   }
 
   // La file attend la réponse du cache partagé avant de lire une carte sur le site.
@@ -771,6 +791,15 @@
       }
       if (!isFresh) tip += refused.get(entry.id) ? "\nRelecture refusée par le site : nouvel essai bientôt." : "\nRelecture en cours.";
     }
+    // Shiny avec des ventes réelles connues : la dernière, à la place de « ✦ ? » (sans attendre la cote ordinaire).
+    const sold = shiny ? shinyQuote(shinyBook, entry.id, rarity) : null;
+    if (sold) {
+      const date = (at) => new Date(at).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
+      [text, state, value] = [`✦ ${wb(sold.price)}`, Date.now() - sold.at >= 7 * 24 * 3600e3 ? "old" : "ok", sold.price];
+      const exact = (n) => n.toLocaleString("fr-FR");
+      tip = `Shiny : dernière vente réelle ${exact(sold.price)} WB le ${date(sold.at)}.` +
+        (sold.sales.length > 1 ? `\nAvant : ${sold.sales.slice(1).map((s) => `${exact(s.price)} (${date(s.at)})`).join(" · ")}` : "");
+    }
     let el = tile.querySelector(":scope > .wme-badge");
     if (!el) {
       el = document.createElement("span");
@@ -800,10 +829,14 @@
   // `allowOld` : un prix de plus de 6 h compte aussi (bilan d'un échange affiché, comme les badges grisés). Le récap
   // des paquets, lui, fige seulement un prix frais.
   function priceOf(item, allowOld = false) {
+    if (item.shiny) { // jamais la moyenne du site (elle ne distingue pas les shiny) : la dernière vente shiny réelle
+      const s = shinyQuote(shinyBook, item.id, item.rarity);
+      return s ? s.price : null;
+    }
     const entry = prices[item.id];
     const ok = entry && !entry.failed && (fresh(entry) || (allowOld && usable(entry)));
     const q = ok && entry.q[item.rarity];
-    return q && !item.shiny ? q.avg : null;
+    return q ? q.avg : null;
   }
 
   // ------------------------------------------------------------------ bilan d'un échange
@@ -882,7 +915,7 @@
         box.open = Boolean(wasOpen);
         el.replaceChildren(box);
       }
-      el.title = "Cartes au prix moyen du site, dans leur rareté, plus les WB ajoutés. Les shiny n'ont pas de prix. Clic : le détail des cartes.";
+      el.title = "Cartes au prix moyen du site, dans leur rareté, plus les WB ajoutés. Un shiny compte à sa dernière vente réelle, sinon il n'a pas de prix. Clic : le détail des cartes.";
       kept.add(el);
     }
     document.querySelectorAll(".wme-trade:not(.wme-draft)").forEach((el) => kept.has(el) || el.remove());
@@ -1835,7 +1868,7 @@
       : /^\/profile\/[^/]+/.test(path) ? "profile" : path.startsWith("/achievements") ? "achievements"
       : path.startsWith("/guild") ? "guild" : path.startsWith("/trades") ? "trades" : "other";
     const out = { kind, packs: siteProfile ? { ...packState(siteProfile.data), at: siteProfile.at } : null };
-    const withPrice = (c) => ({ ...c, price: c.shiny ? null : priceOf(c, true) });
+    const withPrice = (c) => ({ ...c, price: priceOf(c, true) });
     const unique = [...new Map(pageCards.map((c) => [`${c.id}|${c.rarity}|${c.shiny ? 1 : 0}`, withPrice(c)])).values()];
     const wished = new Set(wishCache ? wishCache.wishes.map((w) => w.id) : []);
 
@@ -2483,6 +2516,7 @@
     if (changes[PULL_BASELINE_KEY]) pullBaselineEntry = changes[PULL_BASELINE_KEY].newValue || null;
     if (changes[LABS_KEY]) labs = changes[LABS_KEY].newValue || { on: [] };
     if (changes[SHARED_KEY]) applySharedConfig(changes[SHARED_KEY].newValue);
+    if (changes[SHINY_KEY]) shinyBook = changes[SHINY_KEY].newValue || { since: 0, sales: {}, read: 0 };
   });
 
   // ------------------------------------------------------------------ panneau de l'extension (src/panel.js)
@@ -2599,7 +2633,7 @@
       dealBook: settings.dealBook !== false,
       packAlert: settings.packAlert !== false,
       lastPack: lastPack && { at: lastPack.at, cards: lastPack.cards.map((c) => ({ copy: c.copy, title: c.title, rarity: c.rarity, shiny: c.shiny,
-        wasOwned: c.wasOwned, discarded: c.discarded, price: c.shiny ? null : priceOf(c, true) })) },
+        wasOwned: c.wasOwned, discarded: c.discarded, price: priceOf(c, true) })) },
       clickInfo,
       seen: seen.size,
       tiles: shownTiles,
@@ -2629,6 +2663,10 @@
     setTimeout(maybeAutoTag, 60e3);
     setInterval(maybeAutoTag, 10 * 60e3);
     setInterval(sellTick, SELL_TICK_MS);
+    shinyBook = await store.get(SHINY_KEY, shinyBook);
+    const shinyTick = () => syncShiny().catch(() => {});
+    setTimeout(shinyTick, 8e3);
+    setInterval(shinyTick, 60e3);
     const everyMinute = () => { packAlertTick().catch(() => {}); dealTick().catch(() => {}); };
     setTimeout(everyMinute, 10e3);
     setInterval(everyMinute, 60e3);

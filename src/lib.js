@@ -1106,6 +1106,27 @@ const WME = (() => {
     const on = firefox ? Boolean(cfg && cfg.on === true) : !(cfg && cfg.on === false);
     return url && on ? { url, token: String((cfg && cfg.token) || "").trim() } : null;
   }
+  // Ventes shiny réelles reçues du serveur commun : { since, sales: { "carte|rareté": [[enchère, prix, fin]] } },
+  // la plus récente d'abord, 5 au plus.
+  /** items : [[enchère, carte, rareté, prix, fin (ms), dépôt]]. -> le livre à jour. */
+  function addShiny(book, items) {
+    const sales = { ...((book && book.sales) || {}) };
+    let since = (book && book.since) || 0;
+    for (const [auction, card, rarity, price, endedAt, addedAt] of items || []) {
+      since = Math.max(since, Number(addedAt) || 0);
+      const key = `${card}|${rarity}`;
+      const list = (sales[key] || []).filter((s) => s[0] !== auction);
+      sales[key] = [...list, [auction, price, endedAt]].sort((a, b) => b[2] - a[2]).slice(0, 5);
+    }
+    return { since, sales };
+  }
+  /** -> { price (dernière vente), at, sales: [{ price, at }] } ou null si aucune vente shiny connue. */
+  function shinyQuote(book, cardId, rarity) {
+    const list = book && book.sales && book.sales[`${cardId}|${rarity}`];
+    if (!list || !list.length) return null;
+    return { price: list[0][1], at: list[0][2], sales: list.map(([, price, at]) => ({ price, at })) };
+  }
+
   /** Une fonction avancée ne tourne que cochée. */
   function labOn(labs, id) {
     return Boolean(labs && Array.isArray(labs.on) && labs.on.includes(id));
@@ -1334,7 +1355,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { LABS, labOn, sharedConfig, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

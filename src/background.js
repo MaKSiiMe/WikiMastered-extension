@@ -8,6 +8,7 @@
 //   { type: "shared-get", ids, maxAge (s) }  -> { who, items: { id: { read_at, read_by, history } } }
 //   { type: "shared-put", items }            -> { who, stored, older, rejected }
 //   { type: "shared-changes", since (ms) }   -> { who, now, items: [[id, read_at]], more }
+//   { type: "shared-shiny", since (ms) }     -> { who, now, items: [[auction, card, rarity, price, ended_at, added_at]], more }
 //   { type: "shared-stats" }                 -> { who, fresh_cards, days }
 // En cas d'échec : { error }.
 // Chrome (service worker) charge lib.js ici ; Firefox le charge par le manifeste (background.scripts).
@@ -41,6 +42,8 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     pending = call("/v1/history", { method: "POST", body: JSON.stringify({ items: message.items.slice(0, 100) }) }, true);
   } else if (message.type === "shared-changes") {
     pending = call(`/v1/changes?since=${Math.floor(Number(message.since) || 0)}`);
+  } else if (message.type === "shared-shiny") {
+    pending = call(`/v1/shiny?since=${Math.floor(Number(message.since) || 0)}`);
   } else if (message.type === "shared-stats") {
     pending = call("/v1/stats?days=7", {}, true);
   } else {
