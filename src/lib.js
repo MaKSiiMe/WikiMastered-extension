@@ -1095,8 +1095,8 @@ const WME = (() => {
     { id: "autoSell", label: "Vente automatique (liste d'attente)",
       detail: "Les cartes de ta liste d'attente (onglet Enchères, Vente) sont mises aux enchères dès qu'un créneau de vente se libère, sans confirmation. Il faut un onglet du site ouvert." },
   ];
-  // Prix partagés : adresse du serveur commun (server/). Vide : fonction éteinte.
-  const SHARED_URL = "";
+  // Prix partagés : adresse du serveur commun (server/), sans aucun jeton ici. Vide : fonction éteinte.
+  const SHARED_URL = "https://wikimastered-share.wikimastered-share.workers.dev";
   const onFirefox = () => typeof navigator !== "undefined" && /Firefox\//.test(navigator.userAgent);
   /**
    * Réglage « shared » du stockage ({ on, token }) -> { url, token } si l'extension reçoit les prix, sinon null.
