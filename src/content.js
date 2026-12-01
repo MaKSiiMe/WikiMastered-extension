@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sellPlan, packStock, recordDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sellPlan, packStock, recordDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -1785,6 +1785,48 @@
     return id ? { id, title: found.get(id) } : null;
   }
 
+  // Page d'une enchère (#48, #49), lecture seule : l'enchère ouverte, puis le marché cherché par le titre (3 pages au
+  // plus). Gardé 60 s ; lu en arrière-plan, l'onglet Page se redessine toutes les 2 s.
+  const auctionCache = new Map(); // id d'enchère -> { at, loading, data, partial, error }
+  function auctionInfo(auctionId) {
+    const known = auctionCache.get(auctionId);
+    if (known && (known.loading || Date.now() - known.at < 60e3)) return known;
+    const out = { at: Date.now(), loading: true, data: known ? known.data : null, partial: known ? known.partial : false, error: "" };
+    auctionCache.set(auctionId, out);
+    (async () => {
+      const get = async (url) => {
+        const response = await siteFetch(url, { credentials: "include" });
+        if (!response.ok) {
+          const body = await response.text().catch(() => "");
+          throw new Error(siteLimit(response.status, body) ? "le site limite les lectures : réessaie plus tard" : `HTTP ${response.status}`);
+        }
+        return response.json();
+      };
+      const detail = await get(`${location.origin}/api/marketplace/${encodeURIComponent(auctionId)}`);
+      const [card] = auctionsIn({ auctions: [detail && detail.auction] });
+      if (!card) throw new Error("le site n'a pas dit de quelle carte il s'agit");
+      const found = [];
+      let more = true;
+      for (let page = 1; page <= 3 && more; page++) {
+        await sleep(500);
+        const data = await get(`${location.origin}/api/marketplace?page=${page}&limit=50&sort=ending_soon&q=${encodeURIComponent(card.title.slice(0, 80))}`);
+        found.push(...((data && data.auctions) || []));
+        more = Boolean(data && data.hasMore);
+      }
+      const view = auctionPage(detail, { auctions: found }, await readMarketMine(false));
+      const quoted = (a) => ({ ...a, quote: a.shiny ? null : cardPrice(a.cardId, a.rarity) });
+      want(view.current.cardId, "urgent", view.current.rarity);
+      out.data = { ...view, current: quoted(view.current), others: view.others.map(quoted) };
+      out.partial = more;
+    })().catch((error) => {
+      out.error = String((error && error.message) || error);
+    }).finally(() => {
+      out.loading = false;
+      out.at = Date.now();
+    });
+    return out;
+  }
+
   async function panelPage() {
     const path = location.pathname;
     const kind = path.startsWith("/pulls") ? "pulls" : path.startsWith("/collection") ? "collection"
@@ -1796,6 +1838,13 @@
     const unique = [...new Map(pageCards.map((c) => [`${c.id}|${c.rarity}|${c.shiny ? 1 : 0}`, withPrice(c)])).values()];
     const wished = new Set(wishCache ? wishCache.wishes.map((w) => w.id) : []);
 
+    if (kind === "auction") {
+      const info = auctionInfo(decodeURIComponent(path.split("/")[2]));
+      const data = info.data;
+      const quoted = (a) => ({ ...a, quote: a.shiny ? null : cardPrice(a.cardId, a.rarity) }); // la cote peut arriver après
+      out.auction = { loading: info.loading, error: info.error, partial: info.partial,
+        data: data && { ...data, current: quoted(data.current), others: data.others.map(quoted) } };
+    }
     if (kind === "collection") {
       const col = await store.get(COLLECTION_KEY, null);
       const copies = new Map();

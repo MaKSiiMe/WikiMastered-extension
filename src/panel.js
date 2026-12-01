@@ -202,6 +202,7 @@ async function pageView() {
     draftView(state.draft),
     p.sheet ? sheetBox(p.sheet) : null,
     opening ? h("p", { className: "muted" }, "Rien ici pendant l'ouverture, pour ne rien dévoiler. Le détail du paquet : onglet Paquets.") : null,
+    p.auction ? auctionBox(p.auction) : null,
     p.kind === "collection" && p.collection ? collectionBox(p.collection) : null,
     p.kind === "market" && p.market ? marketBox(p.market) : null,
     p.friend ? friendBox(p.friend, p.kind === "profile" ? p.showcase : null, Boolean(state.draft)) : null,
@@ -257,6 +258,38 @@ function sheetBox(sh) {
       : h("table", {}, h("tr", {}, h("th", {}, "Rareté"), h("th", { className: "num" }, "Mise min."), h("th", { className: "num" }, "Cote"), h("th", { className: "num" }, "Écart"), h("th", { className: "num" }, "Fin")),
         ...sh.auctions.map((a) => h("tr", {}, h("td", {}, rar(a.rarity, a.shiny)), h("td", { className: "num" }, wb(a.bid)), h("td", { className: "num" }, quoteText(a)),
           gapCell(a.bid, a, false), h("td", { className: "num" }, leftText(a.endAt))))));
+}
+
+// Page d'une enchère (#48, #49) : l'écart à la cote et la prochaine mise, mes autres positions sur la carte, puis les
+// autres ventes en cours. Lecture seule : miser reste au site.
+const POSITIONS = { mine: "ta vente", lead: "en tête", out: "dépassé" };
+function auctionBox(box) {
+  const d = box.data;
+  if (!d) return h("div", { className: "box" }, h("h3", {}, "Cette enchère"),
+    box.error ? h("p", { className: "warn" }, box.error) : h("p", { className: "muted" }, "Lecture…"));
+  const a = d.current;
+  const position = (x) => (x.position ? h("span", { className: x.position === "out" ? "tag-out" : "tag-lead" }, POSITIONS[x.position]) : "");
+  const mine = [
+    ...d.bids.map((b) => `Tu mises aussi sur une autre enchère de cette carte (${b.rarity}) : ${b.leading ? "en tête" : "dépassé"}, mise ${wb(b.price)} WB.`),
+    ...d.selling.map((s) => (s.id === a.id ? "C'est ta vente." : `Tu vends déjà un exemplaire de cette carte (${s.rarity}).`)),
+  ];
+  return h("div", { className: "box" },
+    h("h3", {}, "Cette enchère"),
+    h("p", {}, a.title, " ", rar(a.rarity, a.shiny), " ", position(a)),
+    h("table", {},
+      h("tr", {}, h("th", {}, a.current ? "Mise actuelle" : "Mise de départ"), h("th", { className: "num" }, "Mise min."), h("th", { className: "num" }, "Cote"),
+        h("th", { className: "num" }, "Écart"), h("th", { className: "num" }, "Fin")),
+      h("tr", {}, h("td", {}, wb(a.current || a.base)), h("td", { className: "num" }, wb(a.next)), h("td", { className: "num" }, quoteText(a)),
+        gapCell(a.current || a.base, a, false), h("td", { className: "num" }, leftText(a.endAt)))),
+    ...mine.map((text) => h("p", { className: "warn" }, text)),
+    h("h4", {}, `Autres ventes de cette carte (${d.others.length})`),
+    d.others.length ? h("table", {},
+      h("tr", {}, h("th", {}, "Rareté"), h("th", { className: "num" }, "Mise min."), h("th", { className: "num" }, "Écart"), h("th", {}, "Toi"), h("th", { className: "num" }, "Fin")),
+      ...d.others.map((o) => h("tr", { title: "Ouvrir cette enchère", className: "link", on: { click: () => goTo(`/marketplace/${encodeURIComponent(o.id)}`) } },
+        h("td", {}, rar(o.rarity, o.shiny)), h("td", { className: "num" }, wb(o.next)), gapCell(o.next, o, false), h("td", {}, position(o)),
+        h("td", { className: "num" }, leftText(o.endAt))))) : h("p", { className: "muted" }, "Aucune autre en cours."),
+    box.partial ? h("p", { className: "warn" }, "Titre trop courant : la recherche a été arrêtée après 150 enchères, il peut en manquer.") : null,
+    box.error ? h("p", { className: "warn" }, `Pas relu : ${box.error}`) : null);
 }
 
 // Onglet Paquets : le paquet ouvert depuis le chargement de la page, avec la défausse carte par carte ou des doublons.
@@ -1344,7 +1377,7 @@ async function featuresView(state) {
       "Seulement avec un onglet du site ouvert ; ouvertures sur le téléphone comprises.", send("packAlert", state.packAlert)),
     row("Bilan des achats et ventes", "Dépenses, recettes et solde par jour (onglet Enchères, Bilan).", send("dealBook", state.dealBook)),
     h("h3", {}, "Onglets du panneau"),
-    row("Page", "Selon la page ouverte : paquets restants, cartes les plus chères, tes mises, la vitrine d'un ami, qui a une carte, les succès proches. Toujours affiché."),
+    row("Page", "Selon la page ouverte : paquets restants, cartes les plus chères, tes mises, la vitrine d'un ami, qui a une carte, l'analyse d'une enchère ouverte, les succès proches. Toujours affiché."),
     row("Collection", "Valeur de ta collection par rareté, courbe de valeur, lecture des prix manquants, étiquettes automatiques.", tabBox("collection")),
     row("Filtres", "Chercher dans toute ta collection ou celle d'un ami : doublons, raretés, prix, étiquettes, souhaits, GIF, sans image.", tabBox("filters")),
     row("Souhaits", "Ta liste de souhaits chiffrée et les amis qui peuvent t'échanger les cartes. En option, retrait des cartes que tu possèdes (case dans l'onglet).", tabBox("wishes")),

@@ -714,6 +714,35 @@ const WME = (() => {
     }));
   }
 
+  /**
+   * Page d'une enchère (#48, #49) : detail = réponse de /api/marketplace/{id} ({ auction }) ; search = enchères du
+   * marché trouvées par le titre ; mine = myMarketIn. -> null si la réponse ne dit pas la carte, sinon
+   * { current (l'enchère ouverte : { id, cardId, title, rarity, shiny, current, base, endAt, next (mise minimum),
+   *   position }), others: [mêmes champs, ventes en cours de la carte, fin la plus proche d'abord],
+   *   bids: [mes autres mises sur la carte], selling: [mes ventes de la carte] }.
+   * position : "mine" (ma vente), "lead", "out" (dépassé) ou "".
+   */
+  function auctionPage(detail, search, mine, now = Date.now()) {
+    const raw = detail && detail.auction;
+    const read = (a) => {
+      const [x] = auctionsIn({ auctions: [a] });
+      if (!x) return null;
+      const id = String(a.id || "");
+      const bid = (mine.bidding || []).find((b) => b.id === id);
+      const position = (mine.selling || []).some((s) => s.id === id) ? "mine" : bid ? (bid.leading ? "lead" : "out") : "";
+      return { ...x, id, next: minBid(x), position };
+    };
+    const current = raw && read(raw);
+    if (!current) return null;
+    const same = (a) => a.cardId === current.cardId && a.id !== current.id;
+    return {
+      current,
+      others: ((search && search.auctions) || []).map(read).filter((a) => a && same(a) && a.endAt > now).sort((a, b) => a.endAt - b.endAt),
+      bids: (mine.bidding || []).filter(same),
+      selling: (mine.selling || []).filter((a) => a.cardId === current.cardId),
+    };
+  }
+
   /** Mise minimum du site : 10 % au-dessus de la mise actuelle (au moins +1), ou la mise de départ sans enchère. */
   const minBid = (a) => (a.current > 0 ? Math.max(Math.ceil(1.1 * a.current), a.current + 1) : a.base);
 
@@ -1296,7 +1325,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { LABS, labOn, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { LABS, labOn, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

@@ -524,3 +524,16 @@ test("bilan : enchères réglées notées une fois ; un trou dans l'historique f
   assert.equal(book.since, now + 1000);
   assert.deepEqual(WME.dealSummary(book, now + 5000).all, { bought: 0, spent: 0, sold: 25, earned: 25, unsold: 0 });
 });
+
+test("page d'une enchère : mise minimum, ma position, les autres ventes de la même carte", () => {
+  const now = Date.parse("2026-12-01T10:00:00Z");
+  const a = (id, card, bid, minutes) => ({ id, card: { id: card, wikipedia_title: "Lyon", rarity: "R" }, current_bid: bid, base_amount: 10,
+    end_at: new Date(now + minutes * 60e3).toISOString() });
+  const mine = { bidding: [{ id: "b", cardId: "c", leading: false }], selling: [{ id: "v", cardId: "c" }] };
+  const view = WME.auctionPage({ auction: a("x", "c", 100, 5) }, { auctions: [a("x", "c", 100, 5), a("v", "c", 0, 60), a("b", "c", 20, 30),
+    a("autre", "d", 0, 10), a("finie", "c", 0, -1)] }, mine, now);
+  assert.deepEqual([view.current.next, view.current.position], [111, ""]); // comme le site : ceil(1,1 × 100) en flottant
+  assert.deepEqual(view.others.map((o) => [o.id, o.next, o.position]), [["b", 22, "out"], ["v", 10, "mine"]]);
+  assert.deepEqual([view.bids.length, view.selling.length], [1, 1]);
+  assert.equal(WME.auctionPage({}, null, mine, now), null);
+});
