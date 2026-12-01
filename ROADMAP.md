@@ -89,7 +89,7 @@ Avec [WikiMastered](https://github.com/MaKSiiMe/WikiMastered) : l'extension affi
 
 ## Pas prévu
 
-- **Sniping, mises auto, vente auto dans l'extension** : c'est le rôle du bot, côté serveur ; ce sont aussi les fonctions qui exposent le plus le compte.
+- **Sniping et mises auto dans l'extension** : c'est le rôle du bot, côté serveur ; ce sont aussi les fonctions qui exposent le plus le compte. La vente d'une liste d'attente est entrée en 1.3.0, à la demande de joueurs, en fonction avancée.
 - **Passer la vérification anti-bot** : l'extension s'arrête dessus, comme tous les outils sérieux (LeKenT1 raconte 1 905 tentatives en 77 min avant d'ajouter cet arrêt).
 - **Remplacer toute l'interface du site** (Nogze/wikimasters-enhanced), gadgets (Pong).
 

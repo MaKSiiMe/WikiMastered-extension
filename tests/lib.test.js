@@ -478,6 +478,26 @@ test("fonctions avancées : actives seulement cochées", () => {
   assert.equal(WME.labOn({ unlocked: ["openPacks"], on: ["openPacks"] }, "openPacks"), true); // stockage d'avant la 1.2
   assert.equal(WME.labOn({ unlocked: ["openPacks"], on: [] }, "openPacks"), false); // débloquée avant la 1.2, pas cochée
   assert.equal(WME.labOn({ on: "openPacks" }, "openPacks"), false); // stockage abîmé
-  assert.deepEqual(WME.LABS.map((l) => l.id), ["openPacks", "discardOnOpen", "discardPanel", "sellPanel", "sharedPrices"]);
+  assert.deepEqual(WME.LABS.map((l) => l.id), ["openPacks", "discardOnOpen", "discardPanel", "sellPanel", "autoSell", "sharedPrices"]);
   for (const lab of WME.LABS) assert.ok(lab.label && lab.detail, lab.id);
+});
+
+test("vente automatique : un exemplaire en trop, ni favori ni shiny, quand un créneau est libre", () => {
+  const rows = [
+    ["c1", "a", "SR", 1, 1, 0], ["c2", "a", "SR", 1, 0, 0], // un favori et un libre
+    ["c3", "b", "R", 1, 0, 0], // un seul exemplaire
+    ["c4", "c", "R", 2, 0, 0],
+  ];
+  const sure = () => ({ state: "price", avg: 41.6, sure: true });
+  const items = [{ key: "1", cardId: "b", rarity: "R", base: 10 }, { key: "2", cardId: "a", rarity: "SR", base: null }];
+  const plan = WME.sellPlan(items, rows, [], 3, sure);
+  assert.deepEqual(plan.pick, { key: "2", copy: "c2", base: 42 });
+  assert.equal(plan.notes["1"], "plus d'exemplaire en trop");
+  // plus de créneau, ou nombre de créneaux inconnu : rien
+  assert.equal(WME.sellPlan(items, rows, [{ cardId: "x", rarity: "C" }], 1, sure).pick, null);
+  assert.equal(WME.sellPlan(items, rows, [], null, sure).pick, null);
+  // déjà en vente dans cette rareté : attend ; cote pas fiable sans prix donné : passée
+  const next = { key: "3", cardId: "c", rarity: "R", base: 5 };
+  assert.deepEqual(WME.sellPlan([items[1], next], rows, [{ cardId: "a", rarity: "SR" }], 3, sure).pick, { key: "3", copy: "c4", base: 5 });
+  assert.equal(WME.sellPlan([items[1]], rows, [], 3, () => ({ state: "price", avg: 40, sure: false })).pick, null);
 });

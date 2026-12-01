@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sellPlan, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -56,6 +56,12 @@
   const OTHER_PULL_STATS_KEY = "wm_pull_stats_v1"; // compteurs de « WikiMasters - Prix moyen collection » (localStorage)
   const AUTO_PULL_WINDOW_MS = 15e3;     // un paquet ouvert moins de 15 s après un clic de src/click.js est « auto »
   const LABS_KEY = "wmLabs";            // fonctions avancées : { on } (src/lib.js, LABS ; panneau)
+  const SELL_KEY = "wmSellQueue";       // liste d'attente de vente : { items, paused, nextAt, tries, notes, log }
+  const SELL_TICK_MS = 15e3;            // la file est regardée toutes les 15 s…
+  const SELL_CHECK_MS = 60e3;           // … mais le marché relu au plus une fois par minute
+  const SELL_LIMIT_MS = 10 * 60e3;      // le site limite les requêtes : nouvel essai dans 10 min
+  const SELL_COLLECTION_MS = 10 * 60e3; // collection relue avant une vente si elle a plus de 10 min
+  const SELL_TRIES = 3;                 // refus explicites de suite avant de mettre la file en pause
   const SHARED_KEY = "shared";          // serveur de prix partagés : { on, url, token } (fenêtre, src/background.js)
   const SHARED_RECHECK_MS = 2 * 60e3;   // une carte absente du cache partagé y est redemandée après 2 min
   const SHARED_PUSH_MS = 3e3;           // lectures déposées par lots, au plus toutes les 3 s
@@ -841,7 +847,7 @@
   function drawTrades(allTiles) {
     const kept = new Set();
     shownTrades = [];
-    const tiles = location.pathname.startsWith("/trades") ? allTiles.filter(([tile]) => !tile.closest(MODAL)) : [];
+    const tiles = settings.trades !== false && location.pathname.startsWith("/trades") ? allTiles.filter(([tile]) => !tile.closest(MODAL)) : [];
     for (const trade of trades.values()) {
       const block = tradeBlock(trade, tiles);
       if (!block || !block.parentElement) continue;
@@ -913,7 +919,7 @@
   const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 
   function drawTradeDraft(tiles) {
-    const w = settings.badges ? tradeWindow() : null;
+    const w = settings.badges && settings.trades !== false ? tradeWindow() : null;
     if (!w) {
       tradeDraft = null;
       shownDraft = null;
@@ -1785,10 +1791,6 @@
     const unique = [...new Map(pageCards.map((c) => [`${c.id}|${c.rarity}|${c.shiny ? 1 : 0}`, withPrice(c)])).values()];
     const wished = new Set(wishCache ? wishCache.wishes.map((w) => w.id) : []);
 
-    if (kind === "pulls" && lastPack) {
-      out.pack = { at: lastPack.at, cards: lastPack.cards.map((c) => ({ copy: c.copy, title: c.title, rarity: c.rarity, shiny: c.shiny,
-        wasOwned: c.wasOwned, discarded: c.discarded, price: withPrice(c).price })) };
-    }
     if (kind === "collection") {
       const col = await store.get(COLLECTION_KEY, null);
       const copies = new Map();
@@ -1954,20 +1956,120 @@
     const row = collection && collection.rows.find((r) => r[0] === String(copy));
     if (!row) throw new Error("Exemplaire introuvable dans ta collection : relis-la.");
     if (row[4]) throw new Error("Favori : le site ne le met pas en vente (retire-le des favoris d'abord).");
+    // `sent` : sans réponse claire du site, la vente a peut-être eu lieu (la file ne la rejoue alors jamais).
     const response = await siteFetch(`${location.origin}/api/marketplace`, {
       method: "POST", credentials: "include", headers: { "content-type": "application/json" },
       body: JSON.stringify({ card_id: String(copy), base_amount: amount, duration_minutes: Number(minutes) }),
-    });
+    }).catch((error) => { throw Object.assign(new Error(String((error && error.message) || error)), { sent: true }); });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || (data && data.error)) {
-      if (data && (data.human_verification_required || data.code === "human_verification_required")) throw new Error("Le site demande une vérification : fais-la sur le site, puis réessaie.");
-      throw new Error((data && (data.error || data.message)) || `Refusé par le site (HTTP ${response.status})`);
+      if (data && (data.human_verification_required || data.code === "human_verification_required")) {
+        throw Object.assign(new Error("Le site demande une vérification : fais-la sur le site, puis réessaie."), { verify: true });
+      }
+      throw Object.assign(new Error((data && (data.error || data.message)) || `Refusé par le site (HTTP ${response.status})`),
+        { limited: response.status === 429, sent: response.status >= 500 });
     }
     // Exemplaire parti : retiré de la collection gardée (un de moins s'il en comptait plusieurs).
     const rows = collection.rows.flatMap((r) => (r[0] !== String(copy) ? [r] : r[3] > 1 ? [[...r.slice(0, 3), r[3] - 1, ...r.slice(4)]] : []));
     await store.set(COLLECTION_KEY, { ...collection, rows });
     return { auction: data && data.auction_id };
   }
+
+  // ------------------------------------------------------------------ vente automatique (fonction avancée autoSell) :
+  // la liste d'attente part aux enchères dès qu'un créneau se libère. Un seul onglet à la fois, une vente à la fois ;
+  // l'entrée est retirée de la liste AVANT l'envoi, pour ne jamais vendre deux fois sur un doute.
+  const emptyQueue = () => ({ items: [], paused: "", nextAt: 0, tries: 0, notes: {}, log: [] });
+  const readQueue = async () => ({ ...emptyQueue(), ...(await store.get(SELL_KEY, {})) });
+  const locked = async (name, options, work) => {
+    try {
+      if (navigator.locks) return await navigator.locks.request(name, options, (lock) => (lock ? work() : undefined));
+    } catch (error) {
+      if (error && error.name !== "SecurityError") throw error; // verrous indisponibles : on continue sans
+    }
+    return work();
+  };
+  // Toute écriture de la liste : relue, modifiée, écrite sous le même verrou (panneau et vente en cours).
+  const updateQueue = (change) => locked("wme-sell-write", {}, async () => {
+    const q = await readQueue();
+    const out = change(q);
+    await store.set(SELL_KEY, q);
+    return out;
+  });
+
+  function queueSale(item) {
+    const cardId = String(item.cardId || "");
+    const rarity = String(item.rarity || "").toUpperCase();
+    const base = item.base === null || item.base === "" || item.base === undefined ? null : Math.round(Number(item.base));
+    if (!/^[\w-]{1,64}$/.test(cardId) || rank(rarity) < 0) throw new Error("Carte inconnue.");
+    if (base !== null && !(base >= 1)) throw new Error("Prix de départ : au moins 1 WB.");
+    if (!DURATIONS.includes(Number(item.minutes))) throw new Error("Durée inconnue.");
+    const entry = { key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, cardId, rarity,
+      title: String(item.title || cardId).slice(0, 200), base, minutes: Number(item.minutes) };
+    return updateQueue((q) => {
+      if (q.items.length >= 200) throw new Error("Liste pleine (200 cartes).");
+      q.items.push(entry);
+      q.nextAt = 0;
+      return q.items.length;
+    });
+  }
+
+  const pauseQueue = (reason) => updateQueue((q) => { q.paused = reason; });
+  const delayQueue = (ms) => updateQueue((q) => { q.nextAt = Date.now() + ms; });
+
+  async function sellNext() {
+    if (!labOn(labs, "autoSell")) return;
+    const q = await readQueue();
+    if (!q.items.length || q.paused || Date.now() < q.nextAt) return;
+    await delayQueue(SELL_CHECK_MS); // réservé : un autre onglet ne regarde pas en même temps
+    let market;
+    let collection;
+    try {
+      market = await readMarketMine(true);
+      if (!market.max) throw new Error("le site ne dit pas combien de ventes sont permises");
+      if (market.selling.length >= market.max) return;
+      collection = await store.get(COLLECTION_KEY, null);
+      collection = await readCollection(!collection || Date.now() - collection.at > SELL_COLLECTION_MS);
+    } catch (_) {
+      await delayQueue(SELL_LIMIT_MS); // lecture impossible : rien n'est parti, on réessaie plus tard
+      return;
+    }
+    for (const item of q.items) if (!item.base) want(item.cardId, "background", item.rarity);
+    const { pick, notes } = sellPlan(q.items, collection.rows, market.selling, market.max, cardPriceInfo);
+    // L'entrée sort de la liste avant l'envoi (sauf si elle vient d'être retirée, ou la file mise en pause).
+    const item = await updateQueue((now) => {
+      now.notes = notes;
+      if (!pick || now.paused || !labOn(labs, "autoSell")) return null;
+      const index = now.items.findIndex((i) => i.key === pick.key);
+      return index < 0 ? null : now.items.splice(index, 1)[0];
+    });
+    if (!item) return;
+    try {
+      await sellCopy(pick.copy, pick.base, item.minutes);
+      await updateQueue((now) => {
+        now.tries = 0;
+        now.nextAt = Date.now() + SELL_TICK_MS;
+        now.log = [{ at: Date.now(), title: item.title, rarity: item.rarity, base: pick.base }, ...now.log].slice(0, 20);
+      });
+      mineCache = null;
+    } catch (error) {
+      const message = String((error && error.message) || error);
+      if (error && error.sent) {
+        await pauseQueue(`« ${item.title} » : pas de réponse claire du site (${message}). Vérifie tes ventes avant de reprendre ; la carte a été retirée de la liste.`);
+        return;
+      }
+      await updateQueue((now) => {
+        now.items.unshift(item);
+        now.tries += 1;
+        now.nextAt = Date.now() + (error && error.limited ? SELL_LIMIT_MS : 2 * SELL_CHECK_MS);
+        now.notes[item.key] = message;
+        if ((error && error.verify) || now.tries >= SELL_TRIES) {
+          now.paused = `« ${item.title} » : ${message}`;
+          now.tries = 0;
+        }
+      });
+    }
+  }
+  const sellTick = () => locked("wme-sell-run", { ifAvailable: true }, sellNext).catch(() => {});
 
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
@@ -2311,6 +2413,9 @@
         : message.action === "friends" ? readFriends().then((names) => ({ ok: true, names }))
         : message.action === "friendStatus" ? Promise.resolve({ ok: true, ...friendStatus() })
         : message.action === "sell" ? needLab("sellPanel").then(() => sellCopy(message.copy, message.base, message.minutes)).then((r) => ({ ok: true, ...r }))
+        : message.action === "sellQueueAdd" ? needLab("autoSell").then(() => queueSale(message.item || {})).then((count) => ({ ok: true, count }))
+        : message.action === "sellQueueRemove" ? updateQueue((q) => { q.items = q.items.filter((i) => i.key !== message.key); }).then(() => ({ ok: true }))
+        : message.action === "sellQueuePause" ? updateQueue((q) => { q.paused = message.on ? "en pause à ta demande" : ""; q.tries = 0; q.nextAt = 0; }).then(() => ({ ok: true }))
         : message.action === "loadCardPrices" ? Promise.resolve((message.ids || []).slice(0, 5000).forEach((id) => want(String(id), "background")))
           .then(() => ({ ok: true }))
         : message.action === "tags" ? panelTags(message.source).then((t) => ({ ok: true, ...t }))
@@ -2363,6 +2468,10 @@
       settings.deals = Boolean(message.on);
       store.set("settings", settings);
       drawBadges();
+    } else if (message.type === "trades") {
+      settings.trades = Boolean(message.on);
+      store.set("settings", settings);
+      drawBadges();
     } else if (message.type === "minSales") {
       settings.minWeekSales = Math.min(50, Math.max(1, Math.round(Number(message.value)) || MIN_SALES));
       store.set("settings", settings);
@@ -2390,6 +2499,9 @@
       minSales: settings.minWeekSales,
       deals: settings.deals,
       images: settings.images,
+      tradeInfo: settings.trades !== false,
+      lastPack: lastPack && { at: lastPack.at, cards: lastPack.cards.map((c) => ({ copy: c.copy, title: c.title, rarity: c.rarity, shiny: c.shiny,
+        wasOwned: c.wasOwned, discarded: c.discarded, price: c.shiny ? null : priceOf(c, true) })) },
       clickInfo,
       seen: seen.size,
       tiles: shownTiles,
@@ -2418,6 +2530,7 @@
     settings = { ...settings, ...(await store.get("settings", {})) };
     setTimeout(maybeAutoTag, 60e3);
     setInterval(maybeAutoTag, 10 * 60e3);
+    setInterval(sellTick, SELL_TICK_MS);
     labs = await store.get(LABS_KEY, labs);
     prices = await store.get(PRICES_KEY, {});
     applySharedConfig(await store.get(SHARED_KEY, null));
