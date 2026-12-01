@@ -11,12 +11,10 @@
     "https://www.wiki-masters.com/*",
     "https://wiki-masters.com/*"
   ],
-  "optional_host_permissions": [
-    "https://*.workers.dev/*"
-  ],
   "background": {
     "service_worker": "src/background.js",
     "scripts": [
+      "src/lib.js",
       "src/background.js"
     ]
   },

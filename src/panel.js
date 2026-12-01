@@ -1342,7 +1342,7 @@ async function settingsView() {
       "Relire tous les prix"),
     h("h3", {}, "Données gardées par l'extension"),
     await dataSection(),
-    ...((await labActive("sharedPrices")) ? await sharedSection() : []),
+    ...(await sharedSection()),
   ];
 }
 
@@ -1365,6 +1365,14 @@ async function featuresView(state) {
     const input = e.target;
     requestAccess([]).then((granted) => (granted ? ask("images", { on: true }) : (input.checked = false)), () => { input.checked = false; });
   });
+  const { [SHARED_KEY]: sharedSaved = {} } = await chrome.storage.local.get(SHARED_KEY);
+  const sharedBox = box(Boolean(WME.sharedConfig(sharedSaved)), async (e) => {
+    const input = e.target;
+    // Firefox demande son consentement pendant le clic.
+    if (input.checked && !await requestAccess([]).catch(() => false)) { input.checked = false; return; }
+    const { [SHARED_KEY]: now = {} } = await chrome.storage.local.get(SHARED_KEY);
+    await chrome.storage.local.set({ [SHARED_KEY]: { ...now, on: input.checked } });
+  });
   return [
     h("p", { className: "muted" }, "Tout ce que l'extension sait faire. Coche ce que tu veux utiliser."),
     h("h3", {}, "Sur les pages du site"),
@@ -1372,6 +1380,8 @@ async function featuresView(state) {
     row("Bilan des échanges", "Ce que chaque côté donne et qui y gagne, sur les échanges et pendant que tu composes une offre. Demande les badges.", send("trades", state.tradeInfo)),
     row("Bonne affaire et surcoté", "Sur le marché, l'écart à la cote à côté du prix des enchères.", send("deals", Boolean(state.deals))),
     row("Images Wikipédia", "Une carte sans image reçoit la vignette de son article. Seul son titre est envoyé à Wikipédia.", images),
+    row("Prix partagés", "Les prix lus par d'autres arrivent d'un serveur commun, sans attendre ta propre lecture sur le site. Le serveur voit " +
+      "ton adresse IP et les cartes demandées, rien de ton compte.", sharedBox),
     h("h3", {}, "Suivi"),
     row("Alerte paquets pleins", "Le nombre de paquets s'affiche en orange sur l'icône de l'extension quand le stock est plein (épingle l'icône). " +
       "Seulement avec un onglet du site ouvert ; ouvertures sur le téléphone comprises.", send("packAlert", state.packAlert)),
@@ -1383,24 +1393,33 @@ async function featuresView(state) {
     row("Souhaits", "Ta liste de souhaits chiffrée et les amis qui peuvent t'échanger les cartes. En option, retrait des cartes que tu possèdes (case dans l'onglet).", tabBox("wishes")),
     row("Enchères", "Tes mises, tes ventes, ce que tu as gagné, les bonnes affaires vues sur le marché.", tabBox("auctions")),
     row("Paquets", "Le dernier paquet, les taux du jour et le récap de tous tes paquets.", tabBox("packs")),
-    h("h3", {}, "Fonctions avancées", info("Ce qui agit sur ton compte à ta place, ou envoie des prix à un serveur. " +
+    h("h3", {}, "Fonctions avancées", info("Ce qui agit sur ton compte à ta place. " +
       "Tout est coupé par défaut ; chaque fonction s'active par sa case, après un avertissement à accepter.")),
     await labsSection(),
   ];
 }
 
+const SHARED_KEY = "shared";
+// Prix partagés : tout le monde les reçoit (case dans Fonctionnalités). Ici, le jeton facultatif pour en déposer.
 async function sharedSection() {
-  return [
-    h("h3", {}, "Prix partagés", info("Le principe : les participants mettent en commun les prix qu'ils lisent. Quand ton extension lit le prix " +
-      "d'une carte sur le site, elle le dépose sur un petit serveur ; quand il lui faut un prix qu'un autre participant a lu depuis moins de 6 h, " +
-      "elle le reçoit de ce serveur au lieu de le relire.\nPourquoi : le site limite la lecture des prix à environ 90 cartes toutes les 10 minutes, " +
-      "par compte. Seul, chiffrer une grande collection prend des heures ; à plusieurs, chacun en lit une partie et profite du reste. Le site " +
-      "reçoit aussi moins de requêtes.\nCe qui part : l'identifiant de chaque carte et son historique de prix, celui que le site montre à tout le " +
-      "monde. Ni ton pseudo, ni tes cookies, ni ta collection. Le jeton dit seulement qui a déposé quoi, pour pouvoir écarter un participant qui " +
-      "enverrait de faux prix.\nPour l'instant c'est un essai entre quelques joueurs : l'adresse du serveur et ton jeton se demandent au " +
-      "développeur de l'extension. Sans eux, tout marche pareil, en lisant chaque prix toi-même.")),
-    await sharedSettings(),
-  ];
+  const { [SHARED_KEY]: cfg = {} } = await chrome.storage.local.get(SHARED_KEY);
+  const status = h("p", { className: "muted" });
+  const token = h("input", { type: "password", value: cfg.token || "", placeholder: "jeton (facultatif)", autocomplete: "off", className: "wide" });
+  const check = async () => {
+    if (!token.value.trim()) { status.textContent = ""; return; }
+    const stats = await chrome.runtime.sendMessage({ type: "shared-stats" }).catch((e) => ({ error: e.message }));
+    status.textContent = !stats || stats.error ? `Serveur : ${(stats && stats.error) || "pas de réponse"}`
+      : `Connecté en ${stats.who} · ${fr(stats.fresh_cards)} carte(s) lue(s) depuis moins de 6 h dans le cache`;
+  };
+  const save = async () => {
+    const { [SHARED_KEY]: now = {} } = await chrome.storage.local.get(SHARED_KEY);
+    await chrome.storage.local.set({ [SHARED_KEY]: { ...now, token: token.value.trim() } });
+    check();
+  };
+  check();
+  return [h("h3", {}, "Prix partagés : jeton", info("Tout le monde reçoit les prix. Un jeton, donné par le développeur à quelques joueurs de " +
+    "confiance, permet en plus d'y déposer ceux que tu lis : identifiant de la carte et historique de prix, rien d'autre.")),
+  token, h("button", { className: "act", on: { click: save } }, "Enregistrer"), status];
 }
 
 // Fonctions avancées : toutes listées, chacune avec sa case ; la cocher demande d'accepter l'avertissement.
@@ -1446,7 +1465,7 @@ const DATA = [
   { key: "wmValueHistory", label: "Courbe de la valeur (une mesure par jour)", clear: false, backup: true },
   { key: "wmLimitLog", label: "Relevé des refus du site", clear: true, backup: true },
   { key: "settings", label: "Réglages", clear: false, backup: true },
-  { key: "shared", label: "Prix partagés : adresse et jeton", clear: false, backup: true },
+  { key: "shared", label: "Prix partagés : réglage et jeton", clear: false, backup: true },
   { key: "wmLabs", label: "Fonctions avancées cochées", clear: false, backup: true },
   { key: "wmPanelOff", label: "Onglets masqués", clear: false, backup: true },
   { key: "wmBulkDiscard", label: "Règles de la défausse en masse", clear: false, backup: true },
@@ -1516,52 +1535,6 @@ const isFirefox = typeof browser !== "undefined" && browser.runtime && typeof br
 function requestAccess(origins) {
   if (!isFirefox && !origins.length) return Promise.resolve(true);
   return chrome.permissions.request({ ...(origins.length ? { origins } : {}), ...(isFirefox ? { data_collection: ["websiteContent"] } : {}) });
-}
-
-// Réglages des prix partagés (src/background.js, server/).
-const SHARED_KEY = "shared";
-async function sharedSettings() {
-  const { [SHARED_KEY]: cfg = {} } = await chrome.storage.local.get(SHARED_KEY);
-  const status = h("p", { className: "muted" });
-  const on = h("input", { type: "checkbox", checked: Boolean(cfg.on) });
-  const url = h("input", { type: "url", value: cfg.url || "", placeholder: "https://….workers.dev", className: "wide" });
-  const token = h("input", { type: "password", value: cfg.token || "", placeholder: "jeton", autocomplete: "off", className: "wide" });
-  const fields = h("div", { hidden: !cfg.on }, url, token, h("button", { className: "act", on: { click: save } }, "Enregistrer"));
-  const check = async () => {
-    const stats = await chrome.runtime.sendMessage({ type: "shared-stats" }).catch((e) => ({ error: e.message }));
-    status.textContent = !stats || stats.error ? `Serveur : ${(stats && stats.error) || "pas de réponse"}`
-      : `Connecté en ${stats.who} · ${fr(stats.fresh_cards)} carte(s) lue(s) depuis moins de 6 h dans le cache`;
-  };
-  // L'autorisation de joindre le serveur se demande pendant le clic (le navigateur l'exige) : vérification synchrone.
-  function save() {
-    const value = { on: on.checked, url: url.value.trim().replace(/\/+$/, ""), token: token.value.trim() };
-    if (!value.on) {
-      chrome.storage.local.set({ [SHARED_KEY]: value });
-      status.textContent = "Partage désactivé.";
-      return;
-    }
-    let origin = "";
-    try {
-      const parsed = new URL(value.url);
-      if (parsed.protocol === "https:" && parsed.hostname.endsWith(".workers.dev")) origin = parsed.origin;
-    } catch (_) {
-      // adresse illisible
-    }
-    if (!origin || !value.token) {
-      status.textContent = !origin ? "Adresse attendue : https://….workers.dev" : "Jeton manquant.";
-      return;
-    }
-    const granting = requestAccess([`${origin}/*`]);
-    chrome.storage.local.set({ [SHARED_KEY]: value });
-    granting.then((granted) => (granted ? check() : (status.textContent = "Autorisation refusée : l'extension ne peut pas joindre ce serveur.")),
-      (e) => { status.textContent = `Autorisation impossible : ${e.message}`; });
-  }
-  on.addEventListener("change", () => {
-    fields.hidden = !on.checked;
-    if (!on.checked) save();
-  });
-  if (cfg.on) check();
-  return h("div", {}, h("label", {}, on, " Mettre mes lectures en commun (serveur partagé)"), fields, status);
 }
 
 show("page");

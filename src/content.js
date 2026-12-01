@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sellPlan, packStock, recordDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, sellPlan, packStock, recordDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -66,7 +66,7 @@
   const SELL_LIMIT_MS = 10 * 60e3;      // le site limite les requêtes : nouvel essai dans 10 min
   const SELL_COLLECTION_MS = 10 * 60e3; // collection relue avant une vente si elle a plus de 10 min
   const SELL_TRIES = 3;                 // refus explicites de suite avant de mettre la file en pause
-  const SHARED_KEY = "shared";          // serveur de prix partagés : { on, url, token } (fenêtre, src/background.js)
+  const SHARED_KEY = "shared";          // prix partagés : { on, token } (panneau, src/background.js)
   const SHARED_RECHECK_MS = 2 * 60e3;   // une carte absente du cache partagé y est redemandée après 2 min
   const SHARED_PUSH_MS = 3e3;           // lectures déposées par lots, au plus toutes les 3 s
   const SHARED_SKIP_MS = 10 * 60e3;     // « Relire tous les prix » : le site d'abord, pas le cache, pendant 10 min
@@ -402,11 +402,12 @@
   }
 
   // ------------------------------------------------------------------ prix partagés (server/, src/background.js)
-  // Option de la fenêtre, désactivée par défaut. Avant de lire une carte sur le site, on demande au serveur commun si
+  // Reçus par défaut (désactivable). Avant de lire une carte sur le site, on demande au serveur commun si
   // un participant (une autre extension, un bot) l'a lue : une requête pour toute la page. Chaque lecture faite sur le
-  // site y est déposée en retour. On n'envoie que l'identifiant de la carte et son historique de prix : ni pseudo, ni
+  // site y est déposée en retour par un participant qui a un jeton. On n'envoie que l'identifiant de la carte et son historique de prix : ni pseudo, ni
   // cookie, ni collection.
   let sharedOn = false;
+  let sharedWrite = false; // un jeton : les lectures faites ici sont aussi déposées
   let sharedSig = "";
   let sharedSkipUntil = 0;
   const sharedAsked = new Map(); // id -> date de la dernière demande au serveur
@@ -500,7 +501,7 @@
   }
 
   function pushShared(id, history, at) {
-    if (!sharedOn || !history || typeof history.by_rarity !== "object" || !history.by_rarity) return;
+    if (!sharedWrite || !history || typeof history.by_rarity !== "object" || !history.by_rarity) return;
     sharedOut.push({ id, read_at: at, history: { computed_at: history.computed_at ?? null, by_rarity: history.by_rarity } });
     if (sharedOut.length >= 50) flushShared();
     else sharedPushTimer ||= setTimeout(flushShared, SHARED_PUSH_MS);
@@ -517,13 +518,13 @@
   }
   window.addEventListener("pagehide", () => { if (sharedOut.length) flushShared(); });
 
-  let sharedCfg = null; // dernière configuration lue, réappliquée quand la fonction avancée change
-  function applySharedConfig(cfg) {
-    sharedCfg = cfg;
+  function applySharedConfig(saved) {
+    const cfg = sharedConfig(saved);
     // Signature du serveur et du jeton (fin du jeton seulement) : une synchronisation faite avec un autre serveur ou un
     // autre participant ne vaut pas pour celui-ci.
-    sharedSig = cfg && cfg.url ? `${cfg.url}|${String(cfg.token || "").slice(-6)}` : "";
-    const on = Boolean(cfg && cfg.on && cfg.url && cfg.token && labOn(labs, "sharedPrices"));
+    sharedSig = cfg ? `${cfg.url}|${cfg.token.slice(-6)}` : "";
+    sharedWrite = Boolean(cfg && cfg.token);
+    const on = Boolean(cfg);
     if (on === sharedOn) return;
     sharedOn = on;
     sharedAsked.clear();
@@ -2481,7 +2482,7 @@
     if (changes[PULLS_KEY]) pullLog = changes[PULLS_KEY].newValue || emptyPullLog();
     if (changes[PULL_BASELINE_KEY]) pullBaselineEntry = changes[PULL_BASELINE_KEY].newValue || null;
     if (changes[LABS_KEY]) labs = changes[LABS_KEY].newValue || { on: [] };
-    if (changes[SHARED_KEY] || changes[LABS_KEY]) applySharedConfig(changes[SHARED_KEY] ? changes[SHARED_KEY].newValue : sharedCfg);
+    if (changes[SHARED_KEY]) applySharedConfig(changes[SHARED_KEY].newValue);
   });
 
   // ------------------------------------------------------------------ panneau de l'extension (src/panel.js)

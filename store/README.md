@@ -40,14 +40,13 @@ Justification des droits :
 | `storage` | Garder sur l'ordinateur les prix lus, la collection, les réglages et le récap des paquets, pour ne pas relire le site à chaque page. |
 | `sidePanel` | Le panneau latéral de l'extension : page ouverte, collection, filtres, souhaits, enchères, paquets, réglages. |
 | Hôtes `wiki-masters.com` | Lire les cartes affichées et leurs prix sur le site, y poser les badges de prix, et lire la collection du joueur comme le site lui-même. |
-| Hôte facultatif `*.workers.dev` | Joindre le serveur de prix partagés entre joueurs (fonction facultative), seulement si l'utilisateur l'active et donne son adresse ; demandé à ce moment-là. |
 
 Code distant : **Non, je n'utilise pas de code distant.** (Tout le code est dans l'archive ; les réponses de Wikipédia, Wikidata et du serveur de prix sont des données JSON.)
 
 Utilisation des données, cases à cocher :
 
 - **Informations d'authentification** : le jeton de session du site est lu dans son cookie au moment d'une lecture et renvoyé uniquement à la base de données du site, jamais enregistré ni envoyé ailleurs.
-- **Contenu du site Web** : cartes, prix, collection, liste de souhaits et étiquettes du joueur ; gardés sur l'ordinateur. Avec les options coupées par défaut : titres de cartes envoyés à Wikipédia et Wikidata, identifiants et prix de cartes au serveur de prix partagés.
+- **Contenu du site Web** : cartes, prix, collection, liste de souhaits et étiquettes du joueur ; gardés sur l'ordinateur. Envoyés : les identifiants de cartes au serveur de prix partagés (actif par défaut) ; avec les options coupées par défaut, des titres de cartes à Wikipédia et Wikidata ; avec un jeton, des historiques de prix au serveur.
 - Rien d'autre (ni identité, ni historique de navigation, ni activité, ni localisation, ni communications).
 - Les trois certifications (pas de vente des données, pas d'usage sans rapport avec l'objectif, pas de solvabilité) : à cocher, toutes vraies.
 

@@ -48,3 +48,24 @@ test("changes : départ borné aux 7 derniers jours et pas dans le futur", () =>
   assert.equal(parseSince(0, now), now - 7 * 86400e3);
   assert.equal(parseSince(now + 5000, now), now);
 });
+
+test("lecture ouverte sans jeton et sans écriture ; dépôt et compteurs au jeton ; limite de débit", async () => {
+  const { default: worker } = await import("../server/src/worker.js");
+  const writes = [];
+  const statement = { bind: () => statement, all: async () => ({ results: [] }), run: async () => writes.push(1), first: async () => ({ n: 0 }) };
+  let allowed = true;
+  const env = { TOKENS: '{"s3cr3t":"moi"}', DB: { prepare: () => statement, batch: async () => [] }, LIMIT: { limit: async () => ({ success: allowed }) } };
+  const call = (path, init) => worker.fetch(new Request(`https://x.test${path}`, init), env);
+  const read = await call("/v1/history?ids=a");
+  assert.equal(read.status, 200);
+  assert.equal(read.headers.get("access-control-allow-origin"), "*");
+  assert.equal((await call("/v1/changes?since=0")).status, 200);
+  assert.equal(writes.length, 0);
+  assert.equal((await call("/v1/history", { method: "POST", body: "{}" })).status, 401);
+  assert.equal((await call("/v1/stats")).status, 401);
+  assert.equal((await call("/v1/history?ids=a", { headers: { authorization: "Bearer faux" } })).status, 401);
+  assert.equal((await call("/v1/history", { method: "OPTIONS" })).status, 204);
+  allowed = false;
+  assert.equal((await call("/v1/history?ids=a")).status, 429);
+  assert.equal((await call("/v1/history?ids=a", { headers: { authorization: "Bearer s3cr3t" } })).status, 200); // pas de limite au jeton
+});

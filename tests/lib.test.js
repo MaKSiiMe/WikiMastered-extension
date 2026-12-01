@@ -478,7 +478,7 @@ test("fonctions avancées : actives seulement cochées", () => {
   assert.equal(WME.labOn({ unlocked: ["openPacks"], on: ["openPacks"] }, "openPacks"), true); // stockage d'avant la 1.2
   assert.equal(WME.labOn({ unlocked: ["openPacks"], on: [] }, "openPacks"), false); // débloquée avant la 1.2, pas cochée
   assert.equal(WME.labOn({ on: "openPacks" }, "openPacks"), false); // stockage abîmé
-  assert.deepEqual(WME.LABS.map((l) => l.id), ["openPacks", "discardOnOpen", "discardPanel", "sellPanel", "autoSell", "sharedPrices"]);
+  assert.deepEqual(WME.LABS.map((l) => l.id), ["openPacks", "discardOnOpen", "discardPanel", "sellPanel", "autoSell"]);
   for (const lab of WME.LABS) assert.ok(lab.label && lab.detail, lab.id);
 });
 
@@ -536,4 +536,13 @@ test("page d'une enchère : mise minimum, ma position, les autres ventes de la m
   assert.deepEqual(view.others.map((o) => [o.id, o.next, o.position]), [["b", 22, "out"], ["v", 10, "mine"]]);
   assert.deepEqual([view.bids.length, view.selling.length], [1, 1]);
   assert.equal(WME.auctionPage({}, null, mine, now), null);
+});
+
+test("prix partagés : reçus par défaut, sur Firefox après un clic, jeton facultatif", () => {
+  const url = "https://x.test";
+  assert.deepEqual(WME.sharedConfig(null, false, url), { url, token: "" });
+  assert.equal(WME.sharedConfig({ on: false }, false, url), null);
+  assert.equal(WME.sharedConfig(undefined, true, url), null);
+  assert.deepEqual(WME.sharedConfig({ on: true, token: " abc " }, true, url), { url, token: "abc" });
+  assert.equal(WME.sharedConfig(null, false, ""), null);
 });

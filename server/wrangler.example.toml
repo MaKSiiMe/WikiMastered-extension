@@ -12,3 +12,9 @@ database_id = "<identifiant de la base D1>"
 # Purge quotidienne des vieilles lectures (scheduled dans src/worker.js).
 [triggers]
 crons = ["17 4 * * *"]
+
+# Limite de débit des lectures sans jeton, par adresse.
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1001"
+simple = { limit = 200, period = 60 }

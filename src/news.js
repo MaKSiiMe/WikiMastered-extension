@@ -7,6 +7,7 @@
 // (message au content script).
 const WME_NEWS = [
   { version: "1.4.0", items: [
+    { text: "Prix partagés : les prix lus par d'autres arrivent tout seuls, sans adresse ni jeton. Désactivable dans Réglages, Fonctionnalités (sur Firefox, à cocher)." },
     { text: "Page, sur une enchère : l'écart à la cote et la mise minimum, tes autres mises ou ventes sur la carte, et ses autres ventes en cours." },
   ] },
   { version: "1.3.0", items: [
