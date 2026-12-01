@@ -15,22 +15,25 @@ WikiMastered affiche le prix des cartes de Wiki Masters là où tu les regardes,
 Sur les pages du site :
 • un badge avec le prix moyen de la semaine sur chaque carte, celui de la fiche de la carte, dans sa rareté (« ≈ » quand il repose sur trop peu de ventes) ;
 • le bilan d'un échange, et la valeur de chaque côté de l'offre que tu composes ;
+• pour les cartes shiny, leur dernière vente réelle quand elle est connue ;
 • en option, sur le marché, « bonne affaire » et « surcoté » à côté du prix.
 
 Dans le panneau latéral :
 • la valeur de ta collection, par rareté, et ta courbe de valeur ;
-• selon la page ouverte du site : les plus chères de la page, tes mises, la vitrine d'un ami, les amis qui ont une carte ;
+• selon la page ouverte du site : les plus chères de la page, tes mises, la vitrine d'un ami, les amis qui ont une carte, et sur une enchère l'écart à la cote avec les autres ventes de la carte ;
 • des filtres sur toute ta collection ou celle d'un ami (doublons, sans image, GIF, raretés, prix, étiquettes, souhaits) ;
 • ta liste de souhaits chiffrée, et ceux de tes amis qui peuvent te l'échanger ; en option, les cartes que tu possèdes en sont retirées ;
-• tes enchères en cours, gagnées et vendues, et les bonnes affaires du marché ;
+• tes enchères en cours, gagnées et vendues, le bilan de tes achats et ventes par jour, et les bonnes affaires du marché ;
 • le récap de tes paquets et tes taux de tirage du jour ;
 • en option, des étiquettes posées sur ta collection : les thèmes que tu choisis d'après Wikidata (Personne, Lieu, Sport, Musique…), « Doublon » et « GIF », avec un aperçu des cartes avant de les poser.
 
+Et aussi : le nombre de paquets sur l'icône quand ton stock est plein, et dans les Réglages la liste de toutes les fonctions, chacune avec sa case pour garder seulement ce que tu utilises.
+
 Respect du site : l'extension lit les mêmes informations que le site, lentement (au plus 10 lectures de prix par 30 secondes), et s'arrête dès que le site le demande. Par défaut, elle ne fait que lire : elle n'achète, ne mise, ne vend ni ne défausse rien à ta place.
 
-Fonctions avancées, désactivées par défaut : ouverture automatique des paquets, défausse (à l'ouverture d'un paquet ou en masse) mise en vente depuis le panneau et vente automatique d'une liste d'attente. Chacune s'active par sa case dans les Réglages, après un avertissement : extension non officielle, règles du site, responsabilité du joueur. La défausse et la vente depuis le panneau demandent une confirmation à chaque fois ; la vente automatique ne vend que les cartes mises en liste d'attente. Elles utilisent les mêmes requêtes que les boutons du site. L'extension ne mise jamais et s'arrête toujours devant une vérification humaine du site.
+Fonctions avancées, désactivées par défaut : ouverture automatique des paquets, défausse (à l'ouverture d'un paquet ou en masse), mise en vente depuis le panneau et vente automatique d'une liste d'attente. Chacune s'active par sa case dans les Réglages, après un avertissement : extension non officielle, règles du site, responsabilité du joueur. La défausse et la vente depuis le panneau demandent une confirmation à chaque fois ; la vente automatique ne vend que les cartes mises en liste d'attente. Elles utilisent les mêmes requêtes que les boutons du site. L'extension ne mise jamais et s'arrête toujours devant une vérification humaine du site.
 
-Vie privée : ta collection et tes réglages restent sur ton ordinateur. Les prix partagés, actifs par défaut et désactivables, demandent à un serveur commun les prix des cartes par leur identifiant. Deux options, coupées par défaut, envoient des titres de cartes à Wikipédia et Wikidata (images et étiquettes de thème). Voir la politique de confidentialité.
+Vie privée : ta collection et tes réglages restent sur ton ordinateur. Les prix partagés, actifs par défaut et désactivables, demandent à un serveur géré par le développeur les prix des cartes par leur identifiant, sans pseudo ni cookie. Deux options, coupées par défaut, envoient des titres de cartes à Wikipédia et Wikidata (images et étiquettes de thème). Voir la politique de confidentialité.
 
 Extension non officielle, ni développée ni approuvée par Wiki Masters. Code source : https://github.com/MaKSiiMe/WikiMastered-extension
 

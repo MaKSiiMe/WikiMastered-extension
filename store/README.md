@@ -30,14 +30,14 @@ Compte développeur : https://chrome.google.com/webstore/devconsole (5 $, une se
 Objectif unique :
 
 ```
-Outils de collection pour le jeu Wiki Masters, sur wiki-masters.com : prix des cartes affichés sur la page, valeur de la collection et des échanges, filtres, liste de souhaits, étiquettes et récap des paquets, dans un panneau latéral.
+Outils de collection pour le jeu Wiki Masters, sur wiki-masters.com : prix des cartes affichées sur la page, valeur de la collection et des échanges, filtres, liste de souhaits, enchères et leur bilan, étiquettes et récap des paquets, dans un panneau latéral.
 ```
 
 Justification des droits :
 
 | Droit | À coller |
 |---|---|
-| `storage` | Garder sur l'ordinateur les prix lus, la collection, les réglages et le récap des paquets, pour ne pas relire le site à chaque page. |
+| `storage` | Garder sur l'ordinateur les prix lus, la collection, les réglages, le récap des paquets et le bilan des enchères, pour ne pas relire le site à chaque page. |
 | `sidePanel` | Le panneau latéral de l'extension : page ouverte, collection, filtres, souhaits, enchères, paquets, réglages. |
 | Hôtes `wiki-masters.com` | Lire les cartes affichées et leurs prix sur le site, y poser les badges de prix, et lire la collection du joueur comme le site lui-même. |
 
@@ -46,8 +46,8 @@ Code distant : **Non, je n'utilise pas de code distant.** (Tout le code est dans
 Utilisation des données, cases à cocher :
 
 - **Informations d'authentification** : le jeton de session du site est lu dans son cookie au moment d'une lecture et renvoyé uniquement à la base de données du site, jamais enregistré ni envoyé ailleurs.
-- **Contenu du site Web** : cartes, prix, collection, liste de souhaits et étiquettes du joueur ; gardés sur l'ordinateur. Envoyés : les identifiants de cartes au serveur de prix partagés (actif par défaut) ; avec les options coupées par défaut, des titres de cartes à Wikipédia et Wikidata ; avec un jeton, des historiques de prix au serveur.
-- Rien d'autre (ni identité, ni historique de navigation, ni activité, ni localisation, ni communications).
+- **Contenu du site Web** : cartes, prix, collection, liste de souhaits, étiquettes, enchères et paquets du joueur, gardés sur l'ordinateur. Envoyés : les identifiants de cartes au serveur de prix partagés géré par le développeur (actif par défaut, désactivable) ; avec les options coupées par défaut, des titres de cartes à Wikipédia et Wikidata ; avec un jeton, des historiques de prix au serveur.
+- Rien d'autre (ni identité, ni historique de navigation, ni activité, ni localisation, ni communications). Le serveur voit l'adresse IP de la requête, comme tout serveur Web ; elle sert seulement à limiter le débit et n'est pas enregistrée.
 - Les trois certifications (pas de vente des données, pas d'usage sans rapport avec l'objectif, pas de solvabilité) : à cocher, toutes vraies.
 
 Politique de confidentialité : `https://github.com/MaKSiiMe/WikiMastered-extension/blob/main/PRIVACY.md`
@@ -63,7 +63,7 @@ Politique de confidentialité : `https://github.com/MaKSiiMe/WikiMastered-extens
 Le champ est petit (le texte d'un ami y a été coupé, l'extension est quand même passée) : ce bloc tient en moins de 500 caractères.
 
 ```
-Extension non officielle pour le jeu wiki-masters.com (compte gratuit à créer sur le site). Connecté, ouvrir la page Marché ou Collection : un badge de prix apparaît sur chaque carte. L'icône de l'extension ouvre le panneau latéral (Collection, Filtres, Souhaits…). Rien n'agit sur le compte par défaut. Les fonctions qui agissent (ouverture des paquets, défausse, vente) : Réglages > Fonctions avancées, cocher, puis accepter l'avertissement.
+Extension non officielle pour le jeu wiki-masters.com (compte gratuit à créer sur le site). Connecté, ouvrir la page Marché ou Collection : un badge de prix apparaît sur chaque carte. L'icône de l'extension ouvre le panneau latéral (Collection, Filtres, Souhaits…). Rien n'agit sur le compte par défaut. Les fonctions qui agissent (ouverture des paquets, défausse, vente) : Réglages > Fonctionnalités > Fonctions avancées, cocher, accepter l'avertissement.
 ```
 
 ## Firefox, addons.mozilla.org (#30)
@@ -77,6 +77,6 @@ Extension non officielle pour le jeu wiki-masters.com (compte gratuit à créer 
 
 ## Fonctions avancées
 
-Les règles de la communauté Wiki Masters interdisent les scripts qui jouent à la place du joueur. Depuis la 1.0, tout ce qui agit sur le compte à sa place (ouverture auto des paquets, défausse, mise en vente, prix partagés) est coupé par défaut : chaque fonction s'active par sa case dans les Réglages, après un avertissement (extension non officielle, règles du site, responsabilité du joueur). Décision du 26/11/2026 : on les envoie aux boutiques, décrites dans la fiche (paragraphe « Fonctions avancées ») et dans les instructions de test, comme d'autres extensions du jeu déjà publiées qui automatisent aussi.
+Les règles de la communauté Wiki Masters interdisent les scripts qui jouent à la place du joueur. Depuis la 1.0, tout ce qui agit sur le compte à sa place (ouverture auto des paquets, défausse, mise en vente, vente automatique) est coupé par défaut : chaque fonction s'active par sa case dans les Réglages, après un avertissement (extension non officielle, règles du site, responsabilité du joueur). Décision du 26/11/2026 : on les envoie aux boutiques, décrites dans la fiche (paragraphe « Fonctions avancées ») et dans les instructions de test, comme d'autres extensions du jeu déjà publiées qui automatisent aussi.
 
 Les deux écritures de la 1.1 (retrait des souhaits possédés, étiquettes automatiques) ne jouent pas à la place du joueur : ce sont des options ordinaires, coupées par défaut.
