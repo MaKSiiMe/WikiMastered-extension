@@ -5,8 +5,10 @@ qu'il lit sur le site, et où il demande d'abord ceux que les autres ont déjà 
 (~90-100 lectures de `price-history` par 10 min et par compte) ne bouge pas : chacun lit seulement ce qu'il regarde, mais
 profite des lectures des autres.
 
-Côté extension, c'est une fonctionnalité expérimentale (débloquée par un code). C'est un essai entre quelques
-participants de confiance : un jeton par participant, aucune vérification des prix déposés.
+Lire (`history`, `changes`) est ouvert à tous, sans jeton, avec une limite de débit par adresse (binding `LIMIT`,
+`[[ratelimits]]` dans `wrangler.toml`) ; une lecture anonyme n'écrit rien. Déposer et lire les compteurs demandent le jeton
+d'un participant de confiance ; les prix déposés ne sont pas vérifiés. L'adresse du serveur est dans `src/lib.js`
+(`SHARED_URL`).
 
 ## Ce qui est gardé
 
@@ -16,7 +18,7 @@ pseudo du site, ni cookie, ni collection. Les lectures de plus de 30 jours sont 
 
 ## Routes
 
-Toutes avec `Authorization: Bearer <jeton>`.
+`POST /v1/history` et `GET /v1/stats` demandent `Authorization: Bearer <jeton>`.
 
 | Route | Rôle |
 |---|---|

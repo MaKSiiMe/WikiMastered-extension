@@ -1094,9 +1094,18 @@ const WME = (() => {
       detail: "Bouton « Vendre » (onglets Filtres et Enchères) : met un exemplaire en trop aux enchères sur le marché du site." },
     { id: "autoSell", label: "Vente automatique (liste d'attente)",
       detail: "Les cartes de ta liste d'attente (onglet Enchères, Vente) sont mises aux enchères dès qu'un créneau de vente se libère, sans confirmation. Il faut un onglet du site ouvert." },
-    { id: "sharedPrices", label: "Prix partagés",
-      detail: "Les prix lus sont déposés sur un serveur commun et repris de lui (adresse et jeton à demander au développeur)." },
   ];
+  // Prix partagés : adresse du serveur commun (server/), sans aucun jeton ici. Vide : fonction éteinte.
+  const SHARED_URL = "https://wikimastered-share.wikimastered-share.workers.dev";
+  const onFirefox = () => typeof navigator !== "undefined" && /Firefox\//.test(navigator.userAgent);
+  /**
+   * Réglage « shared » du stockage ({ on, token }) -> { url, token } si l'extension reçoit les prix, sinon null.
+   * Reçus par défaut ; sur Firefox seulement après un clic (son consentement). Le jeton, facultatif, permet de déposer.
+   */
+  function sharedConfig(cfg, firefox = onFirefox(), url = SHARED_URL) {
+    const on = firefox ? Boolean(cfg && cfg.on === true) : !(cfg && cfg.on === false);
+    return url && on ? { url, token: String((cfg && cfg.token) || "").trim() } : null;
+  }
   /** Une fonction avancée ne tourne que cochée. */
   function labOn(labs, id) {
     return Boolean(labs && Array.isArray(labs.on) && labs.on.includes(id));
@@ -1325,7 +1334,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { LABS, labOn, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { LABS, labOn, sharedConfig, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

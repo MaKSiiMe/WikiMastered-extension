@@ -1,8 +1,8 @@
 // Script d'arrière-plan : le seul à parler au serveur de prix partagés (server/, un Cloudflare Worker).
 //
 // Pourquoi ici ? Le content script (src/content.js) n'a pas le droit d'appeler un autre site que wiki-masters.com ;
-// l'arrière-plan, si, une fois l'adresse du serveur autorisée depuis le panneau de l'extension (src/panel.js). Le
-// jeton reste dans chrome.storage.local, propre à l'extension : le site ne le voit jamais.
+// l'arrière-plan, si : le serveur répond à toute origine (CORS), sans autorisation de plus. Lire est ouvert à tous ;
+// déposer demande un jeton, qui reste dans chrome.storage.local, propre à l'extension : le site ne le voit jamais.
 //
 // Messages reçus (chrome.runtime.sendMessage) :
 //   { type: "shared-get", ids, maxAge (s) }  -> { who, items: { id: { read_at, read_by, history } } }
@@ -10,25 +10,19 @@
 //   { type: "shared-changes", since (ms) }   -> { who, now, items: [[id, read_at]], more }
 //   { type: "shared-stats" }                 -> { who, fresh_cards, days }
 // En cas d'échec : { error }.
-const SHARED_KEY = "shared"; // { on, url, token }, écrit par le panneau
-const LABS_KEY = "wmLabs"; // fonctions avancées { on } : le partage en est une (src/lib.js, LABS)
+// Chrome (service worker) charge lib.js ici ; Firefox le charge par le manifeste (background.scripts).
+if (typeof WME === "undefined") importScripts("lib.js");
+const SHARED_KEY = "shared"; // { on, token }, écrit par le panneau
 const TIMEOUT_MS = 8000;
 
-async function config() {
-  const { [SHARED_KEY]: shared, [LABS_KEY]: labs } = await chrome.storage.local.get([SHARED_KEY, LABS_KEY]);
-  const lab = Boolean(labs && Array.isArray(labs.on) && labs.on.includes("sharedPrices"));
-  return lab && shared && shared.on && shared.url && shared.token ? shared : null;
-}
-
-async function call(path, init = {}) {
-  const cfg = await config();
+async function call(path, init = {}, needsToken = false) {
+  const { [SHARED_KEY]: saved } = await chrome.storage.local.get(SHARED_KEY);
+  const cfg = WME.sharedConfig(saved);
   if (!cfg) return { error: "partage désactivé" };
+  if (needsToken && !cfg.token) return { error: "jeton manquant" };
   try {
-    const response = await fetch(cfg.url.replace(/\/+$/, "") + path, {
-      ...init,
-      headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/json" },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    const headers = { ...(cfg.token ? { authorization: `Bearer ${cfg.token}` } : {}), ...(init.body ? { "content-type": "application/json" } : {}) };
+    const response = await fetch(cfg.url + path, { ...init, headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
     const data = await response.json().catch(() => null);
     if (!response.ok) return { error: (data && data.error) || `HTTP ${response.status}` };
     return data || { error: "réponse illisible" };
@@ -44,11 +38,11 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     const ids = encodeURIComponent(message.ids.slice(0, 100).join(","));
     pending = call(`/v1/history?ids=${ids}&max_age=${Math.floor(Number(message.maxAge) || 21600)}`);
   } else if (message.type === "shared-put" && Array.isArray(message.items) && message.items.length) {
-    pending = call("/v1/history", { method: "POST", body: JSON.stringify({ items: message.items.slice(0, 100) }) });
+    pending = call("/v1/history", { method: "POST", body: JSON.stringify({ items: message.items.slice(0, 100) }) }, true);
   } else if (message.type === "shared-changes") {
     pending = call(`/v1/changes?since=${Math.floor(Number(message.since) || 0)}`);
   } else if (message.type === "shared-stats") {
-    pending = call("/v1/stats?days=7");
+    pending = call("/v1/stats?days=7", {}, true);
   } else {
     pending = Promise.resolve({ error: "message inconnu" });
   }

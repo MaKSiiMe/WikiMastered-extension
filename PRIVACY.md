@@ -25,9 +25,9 @@ Tout est gardé dans le stockage de l'extension, sur ton ordinateur (`chrome.sto
 
 Le jeton de session du site n'est jamais enregistré par l'extension : il est lu dans le cookie du site au moment d'une lecture, et envoyé seulement à la base de données du site.
 
-## Ce qu'elle envoie ailleurs (trois options, coupées par défaut)
+## Ce qu'elle envoie ailleurs (prix partagés, et deux options coupées par défaut)
 
-- **Prix partagés** (fonction avancée) : si tu l'actives (adresse d'un serveur et jeton, fournis par la personne qui gère ce serveur), l'extension envoie à ce serveur l'identifiant des cartes dont elle lit le prix et l'historique de prix du site, et lui demande ceux que les autres participants ont lus. Aucun pseudo, cookie ni contenu de collection n'est envoyé. Le serveur garde les lectures 30 jours au plus.
+- **Prix partagés** (actifs par défaut, sauf sur Firefox où il faut cocher la case ; désactivables dans Réglages, Fonctionnalités) : l'extension demande à un serveur commun, géré par le développeur, les historiques de prix des cartes affichées, de ta collection et de tes souhaits, par leur identifiant. Le serveur reçoit donc ces identifiants et ton adresse IP, qui sert à limiter le débit et n'est pas enregistrée. Aucun pseudo ni cookie n'est envoyé. Avec un jeton (donné à quelques participants), l'extension dépose aussi les historiques de prix qu'elle lit. Le serveur garde les prix 30 jours au plus.
 - **Images Wikipédia** : si tu l'actives, le titre des cartes sans image est envoyé à l'API publique de Wikipédia pour récupérer la vignette de l'article, sans cookie.
 - **Étiquettes de thème et « GIF »** : si tu les actives, le titre des cartes de ta collection est envoyé aux API publiques de Wikipédia et de Wikidata (`query.wikidata.org`) pour connaître le sujet de chaque article, et le nom des fichiers GIF à Wikipédia pour savoir s'ils sont animés, sans cookie ni pseudo.
 

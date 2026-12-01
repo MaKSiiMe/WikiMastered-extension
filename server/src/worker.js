@@ -6,12 +6,21 @@
 //        (les plus anciennes d'abord, 5000 au plus ; `more` : il en reste, redemander depuis le dernier read_at)
 //   GET  /v1/stats?days=7  -> { who, cards, days: [{ day, who, asked, served, stored }] }
 //
-// Chaque requête porte « Authorization: Bearer <jeton> » ; les jetons vivent dans le secret TOKENS (JSON
-// { "<jeton>": "<nom>" }), jamais dans le dépôt.
+// La lecture (history, changes) est ouverte à tous, sans jeton, avec une limite de débit par adresse (binding LIMIT,
+// wrangler.toml) ; rien n'est écrit pour une lecture anonyme. Déposer et lire les compteurs demandent
+// « Authorization: Bearer <jeton> » ; les jetons vivent dans le secret TOKENS (JSON { "<jeton>": "<nom>" }), jamais
+// dans le dépôt.
 import { cleanItem, day, KEEP_DAYS, MAX_CHANGES, MAX_IDS, parseIds, parseMaxAge, parseSince, participant } from "./logic.js";
 
+// CORS : l'extension appelle le serveur sans demander d'autorisation de plus au navigateur. Pas de cookie.
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "authorization, content-type",
+  "access-control-max-age": "86400",
+};
 const json = (data, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+  new Response(JSON.stringify(data), { status, headers: { ...CORS, "content-type": "application/json; charset=utf-8" } });
 
 let tokensCache = null;
 function tokens(env) {
@@ -27,6 +36,7 @@ function tokens(env) {
 
 // Compteurs du jour, par participant : cartes demandées, servies depuis le cache, lectures déposées.
 function count(env, who, now, { asked = 0, served = 0, stored = 0 }) {
+  if (!who) return null; // lecture anonyme : aucune écriture en base
   return env.DB.prepare(
     "INSERT INTO stats (day, who, asked, served, stored) VALUES (?1, ?2, ?3, ?4, ?5) " +
     "ON CONFLICT (day, who) DO UPDATE SET asked = asked + excluded.asked, served = served + excluded.served, " +
@@ -101,8 +111,16 @@ async function getStats(env, who, url, now) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const who = participant(tokens(env), request.headers.get("authorization"));
-    if (!who) return json({ error: "jeton inconnu" }, 401);
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    const authorization = request.headers.get("authorization");
+    const who = participant(tokens(env), authorization);
+    const open = request.method === "GET" && (url.pathname === "/v1/history" || url.pathname === "/v1/changes");
+    // Un jeton présenté mais inconnu est refusé, même en lecture : son porteur doit le savoir.
+    if (!who && (authorization || !open)) return json({ error: "jeton inconnu" }, 401);
+    if (!who && env.LIMIT) {
+      const { success } = await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") || "inconnue" });
+      if (!success) return json({ error: "trop de demandes : réessaie dans une minute" }, 429);
+    }
     const now = Date.now();
     try {
       if (url.pathname === "/v1/history" && request.method === "GET") return await getHistory(env, who, url, now);

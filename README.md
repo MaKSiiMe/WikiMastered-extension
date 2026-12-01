@@ -4,7 +4,7 @@ Extension de navigateur pour [Wiki Masters](https://www.wiki-masters.com/) : un 
 
 Pour les prix, elle fait seulement des lectures, comme le site quand tu ouvres la fiche d'une carte : au moins une demi-seconde d'écart, et au plus 80 lectures par 10 minutes sur chacune des deux routes de prix, tous onglets confondus (le site bloque vers 90-100). Si le site demande d'arrêter (trop de requêtes, quota atteint, vérification humaine), tous les onglets font la pause qu'il indique, affichée dans le panneau de l'extension. Un prix est relu au bout de 6 h et reste affiché pendant sa relecture : normalement jusqu'à 24 h, grisé au-delà (7 jours au plus).
 
-Par défaut, elle ne fait que lire. Ce qui agit sur ton compte à ta place (ouvrir les paquets, défausser, vendre, prix partagés) est coupé par défaut : ce sont des [fonctions avancées](#fonctions-avancées), une case chacune dans l'onglet Réglages, avec un avertissement à accepter.
+Par défaut, elle ne fait que lire. Ce qui agit sur ton compte à ta place (ouvrir les paquets, défausser, vendre) est coupé par défaut : ce sont des [fonctions avancées](#fonctions-avancées), une case chacune dans l'onglet Réglages, avec un avertissement à accepter.
 
 ## Feuille de route
 
@@ -27,11 +27,11 @@ Les cartes à l'écran sont lues d'abord, puis celles juste en dessous ; une car
 
 Le quota exact de `/sales` n'est pas connu. Chaque refus du site est noté dans le panneau de l'extension, avec le nombre de lectures de la route juste avant (10 dernières minutes, dernière minute) : de quoi caler les budgets sur ce que le site tolère vraiment, sans le chercher. Les lectures d'une autre extension de prix sur le même compte n'y sont pas comptées, mais le site les compte : mieux vaut n'en garder qu'une active.
 
-### Prix partagés (fonction avancée)
+### Prix partagés
 
-Le quota du site est par compte : seul, on ne lit pas plus de 80 cartes par route et par 10 minutes. Avec **Prix partagés** (panneau de l'extension, onglet Réglages), plusieurs joueurs et leurs bots mettent leurs lectures en commun sur un petit serveur ([`server/`](server/), un Cloudflare Worker) : avant de lire une carte sur le site, l'extension demande au serveur si quelqu'un l'a lue dans la semaine, en une requête pour toute la page (plus de 6 h : affichée grisée, puis relue) ; chaque lecture faite sur le site y est déposée. Chacun continue de lire seulement ce qu'il regarde, dans son propre quota. L'infobulle d'un badge dit qui a relevé le prix (« par jarry (bot) »). Seuls l'identifiant de la carte et l'historique des prix partent vers le serveur : ni pseudo, ni cookie, ni collection.
+Le quota du site est par compte : seul, on ne lit pas plus de 80 cartes par route et par 10 minutes. Les **prix partagés** viennent d'un petit serveur ([`server/`](server/), un Cloudflare Worker) : avant de lire une carte sur le site, l'extension lui demande si quelqu'un l'a lue dans la semaine, en une requête pour toute la page (plus de 6 h : affichée grisée, puis relue). Tout le monde les reçoit par défaut (sur Firefox, après avoir coché la case) ; seuls quelques participants de confiance, avec un jeton, y déposent leurs lectures. Chacun continue de lire seulement ce qu'il regarde, dans son propre quota. L'infobulle d'un badge dit qui a relevé le prix.
 
-Pour l'activer : coche-la dans les [Fonctions avancées](#fonctions-avancées) ; ses réglages apparaissent alors dans l'onglet Réglages. Coche la case du partage, colle l'adresse du serveur (`https://….workers.dev`) et ton jeton, puis **Enregistrer** ; le navigateur demande l'autorisation de joindre ce serveur. Mise en route du serveur : [server/README.md](server/README.md).
+Ce qui part : l'identifiant des cartes demandées (le serveur voit aussi l'adresse IP, sans l'enregistrer) et, avec un jeton, l'historique de prix lu. Ni pseudo, ni cookie, ni collection. Pour couper : Réglages, Fonctionnalités. Mise en route d'un serveur : [server/README.md](server/README.md).
 
 ## Installation
 
@@ -84,7 +84,7 @@ Firefox oublie une extension temporaire à sa fermeture : il faut la recharger �
   - **Souhaits** : ta liste de souhaits du site, chaque carte au prix le plus bas connu (toutes raretés) et les autres raretés, le coût total, et ceux de tes amis qui l'ont, avec les raretés qu'ils peuvent t'échanger (pas en favori ; 🔒 quand ils ne l'ont qu'en favori). Lu dans le catalogue du site (filtre « Ma liste de souhaits »), une page de 50 cartes par seconde, gardé 30 min. Une case (décochée par défaut, avec la liste des cartes concernées et une confirmation) retire de la liste les cartes que tu possèdes, dans n'importe quelle rareté, dès qu'elle les voit (y compris à la sortie d'un paquet, après la défausse) : la même écriture que le bouton « Retirer » de la page Souhaits du site. Les cartes retirées sont notées : « Remettre » les rajoute toutes et décoche la case.
   - **Enchères**, en deux : **Achat** (mes mises en cours, en tête ou dépassées, avec la cote et la mise pour relancer ; ce que j'ai gagné et l'écart à la cote ; les bonnes affaires et enchères surcotées vues sur les pages du marché ouvertes, et la case pour les marquer sur le marché) et **Vente** (mes ventes en cours, l'enchérisseur, les créneaux libres ; les ventes terminées ; *(fonction avancée)* mes doublons à mettre en vente). Lu par la route de l'onglet « Mes enchères » du marché, avec ses paramètres, au plus toutes les 20 s. L'extension ne mise jamais. *(fonction avancée)* **Vente automatique** : une liste d'attente (bouton « Vendre », puis « Ajouter à la file ») ; dès qu'un créneau de vente est libre, la première carte possible part, au prix donné ou à la cote du moment si elle est fiable. Toujours un exemplaire en trop, jamais un favori ni un shiny ; une invendue n'est pas relancée ; il faut un onglet du site ouvert.
   - **Paquets** : le dernier paquet (nouvelles et doublons, avec *(fonction avancée)* la défausse carte par carte ou des doublons), les taux du jour et le récap, avec une barre par rareté ; *(fonction avancée)* les règles de la **défausse à l'ouverture** : raretés choisies, cote maximum, doublons seulement, jamais une shiny ; l'état de l'ouverture auto des paquets.
-  - **Réglages**, en deux : **Fonctionnalités** (tout ce que l'extension fait, expliqué, avec une case par fonction, dont les fonctions avancées) et **Général** : seuil de fiabilité ; taille des données gardées, boutons pour vider les caches, sauvegarde et restauration en JSON (pour changer de navigateur ou d'ordinateur ou passer à la version du Chrome Web Store, sans perdre récap des paquets, courbe de valeur, réglages et prix lus) ; les prix partagés quand ils sont débloqués ; voir [Fonctions avancées](#fonctions-avancées).
+  - **Réglages**, en deux : **Fonctionnalités** (tout ce que l'extension fait, expliqué, avec une case par fonction, dont les fonctions avancées) et **Général** : seuil de fiabilité ; taille des données gardées, boutons pour vider les caches, sauvegarde et restauration en JSON (pour changer de navigateur ou d'ordinateur ou passer à la version du Chrome Web Store, sans perdre récap des paquets, courbe de valeur, réglages et prix lus) ; le jeton facultatif des prix partagés ; voir [Fonctions avancées](#fonctions-avancées).
   - Le panneau reprend la charte du site : ses couleurs, ses polices (Inter et Outfit, embarquées, licence OFL), les couleurs de ses raretés, et son thème clair ou sombre.
   - Avec les prix partagés, le panneau se synchronise avec le serveur par différence (au plus toutes les 5 min) : il demande ce qui a été lu depuis la dernière fois, puis seulement les prix des cartes de ta collection et de tes souhaits qu'il n'a pas. C'est par là qu'arrivent les lectures de ton bot.
   - La collection est lue dans la base du site, comme le site lui-même (une quinzaine de requêtes pour 15 000 cartes, avec ta session ; aucune route de prix), puis gardée 12 h. Le panneau ne lit rien lui-même : il passe par l'onglet du site ouvert.
@@ -110,7 +110,6 @@ Cocher une fonction demande d'accepter un avertissement : WikiMastered n'est pas
 | Défausse depuis le panneau | boutons **Défausser** du dernier paquet (onglet Paquets) et défausse en masse (onglet Collection) |
 | Mise en vente depuis le panneau | bouton **Vendre** (onglets Filtres et Enchères › Vente) |
 | Vente automatique | liste d'attente mise aux enchères dès qu'un créneau se libère (onglet Enchères › Vente) |
-| Prix partagés | voir [Prix partagés](#prix-partagés-fonction-avancée) |
 
 **Ouverture auto des paquets** : sur `/pulls`, l'extension clique sur « Ouvrir un paquet » dès qu'un paquet est disponible, puis recharge la page (plutôt que de faire défiler les cartes une à une). Sans paquet prêt, elle recharge `/pulls` toutes les 3 minutes. Si le site limite les ouvertures (trop rapprochées, ou limite du jour), elle attend la date qu'il indique. Si l'ouverture d'un paquet est bloquée par une vérification, elle rejoint `/pulls`, attend que tu la valides, puis revient à ta page (au plus un départ toutes les 10 minutes). Elle ne change jamais de page sous tes yeux : elle attend que tu n'aies ni cliqué, ni tapé, ni fait défiler depuis 5 minutes, sur toutes les pages du site. Elle ne clique jamais sur une vérification.
 
@@ -126,7 +125,7 @@ flowchart LR
     C -->|"GET price-history"| A
     C -->|"badges + panneau"| D["Page affichée (DOM)"]
     C <-->|"prix, réglages"| ST[("chrome.storage.local")]
-    C <-->|"prix partagés (option)"| B["src/background.js"]
+    C <-->|"prix partagés"| B["src/background.js"]
     B <-->|"GET/POST /v1/history"| W["server/ (Cloudflare Worker)"]
 ```
 
@@ -139,7 +138,7 @@ flowchart LR
 | [`src/panel.html`](src/panel.html), [`src/panel.js`](src/panel.js) | Le panneau latéral (`side_panel` pour Chrome, `sidebar_action` pour Firefox) : onglets Page, Collection, Filtres, Souhaits, Enchères, Paquets, Réglages. Il demande tout au content script de l'onglet du site. |
 | [`src/news.js`](src/news.js) | Les nouveautés de chaque version, montrées par le bouton « Nouveautés » du panneau. |
 | [`src/background.js`](src/background.js) | Le script d'arrière-plan, seul à parler au serveur de prix partagés : le content script n'a pas le droit d'appeler un autre site que wiki-masters.com. |
-| [`server/`](server/) | Le serveur de prix partagés (Cloudflare Worker + base D1), pour la fonction avancée du même nom : voir [server/README.md](server/README.md). |
+| [`server/`](server/) | Le serveur de prix partagés (Cloudflare Worker + base D1), pour les prix partagés : voir [server/README.md](server/README.md). |
 | [`src/lib.js`](src/lib.js) | Les calculs purs (prix moyen, cartes et échanges d'une réponse, bilan d'un échange, récap des paquets, filtres, défausse) et la liste des fonctions avancées : aucun accès au navigateur, donc testables simplement. |
 | [`src/styles.css`](src/styles.css) | Le style des badges et du bilan, tout préfixé `wme-`. |
 | [`icons/`](icons/) | L'icône, dessinée par [`tools/icons.py`](tools/icons.py) (Python sans dépendance). |
