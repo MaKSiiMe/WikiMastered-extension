@@ -167,7 +167,7 @@ Après une modification, clique sur ↻ dans `chrome://extensions` (ou **Recharg
 
 ## Limites connues
 
-- **Shiny** : le site ne donne aucun prix propre aux shiny (son historique les mélange aux cartes ordinaires). Le badge d'une carte shiny affiche `✦ ?`, avec le prix de la carte ordinaire dans l'infobulle. Le bot relève les vraies ventes shiny : la v2 (synchro avec le bot) pourra les afficher.
+- **Shiny** : le site ne donne aucun prix propre aux shiny (son historique les mélange aux cartes ordinaires). Avec les prix partagés, le badge d'une carte shiny donne sa dernière **vente réelle** (le bot [WikiMastered](https://github.com/MaKSiiMe/WikiMastered) relit les enchères shiny finies et dépose leur prix final), les précédentes au survol, grisé après 7 jours ; ce prix compte aussi dans le bilan d'un échange et le récap des paquets, pas dans la valeur de la collection ni les filtres. Sans vente connue : `✦ ?`, avec le prix de la carte ordinaire dans l'infobulle.
 - **Rareté d'une tuile** : lue sur le badge de rareté de la carte (« SR », « L✦ »…), dont le badge de prix reprend le style. Sans badge de rareté, le prix prend un style neutre et la rareté vient des données du site ; `?` si la carte y existe en plusieurs raretés.
 - **Bilan d'un échange** : posé sous les cartes de l'échange, dès qu'au moins une carte de chaque côté est visible (une carte sans image n'est pas repérée, mais son prix compte quand même). Une carte shiny ou sans vente compte pour 0 et le bilan le signale (« 1 carte sans prix »).
 - **Ouverture auto des paquets** : le bouton est retrouvé par son image (« Ouvrir un paquet ») : si le site le change, l'ouverture ne se fait plus et l'extension revient à ta page.

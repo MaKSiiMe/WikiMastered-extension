@@ -76,7 +76,7 @@ Avec [WikiMastered](https://github.com/MaKSiiMe/WikiMastered) : l'extension affi
 
 - [ ] Onglet « Bot » dans le tableau de bord : positions, ventes, bilan, file, état de l'anti-bot. [#31](https://github.com/MaKSiiMe/WikiMastered-extension/issues/31)
 - [ ] « Stonks » : achats et ventes par jour / semaine / mois, profit réalisé et latent, par carte (bot + `/api/marketplace/mine`). (Toolbox, LeKenT1) [#32](https://github.com/MaKSiiMe/WikiMastered-extension/issues/32)
-- [ ] Prix des shiny à partir des ventes réelles (`/api/marketplace/cards/{id}/sales`), séparés des cartes ordinaires : fin de la limite « ✦ ? ». (Toolbox) : l'historique du site ne distingue pas les shiny, seul le bot voit leurs ventes. [#12](https://github.com/MaKSiiMe/WikiMastered-extension/issues/12)
+- [x] Prix des shiny à partir des ventes réelles (`/api/marketplace/cards/{id}/sales`), séparés des cartes ordinaires : fin de la limite « ✦ ? ». (Toolbox) : l'historique du site ne distingue pas les shiny, seul le bot voit leurs ventes. [#12](https://github.com/MaKSiiMe/WikiMastered-extension/issues/12)
 - [ ] Prix des shiny relevés par le bot ; évolution de la valeur du compte (worker `account_value`). [#33](https://github.com/MaKSiiMe/WikiMastered-extension/issues/33)
 - [ ] Trafic Wikipédia de chaque carte, depuis le tracker [MaKSiiMe/Wikimasters](https://github.com/MaKSiiMe/Wikimasters) : repérer les cartes qui montent. (Sephiroth-ctrl : bouton pageviews) [#34](https://github.com/MaKSiiMe/WikiMastered-extension/issues/34)
 - [x] Page d'une enchère : autres enchères de la même carte où je mise, vente en cours, écart à la cote. (Toolbox) [#48](https://github.com/MaKSiiMe/WikiMastered-extension/issues/48)

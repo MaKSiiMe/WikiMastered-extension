@@ -1381,7 +1381,7 @@ async function featuresView(state) {
     row("Bonne affaire et surcoté", "Sur le marché, l'écart à la cote à côté du prix des enchères.", send("deals", Boolean(state.deals))),
     row("Images Wikipédia", "Une carte sans image reçoit la vignette de son article. Seul son titre est envoyé à Wikipédia.", images),
     row("Prix partagés", "Les prix lus par d'autres arrivent d'un serveur commun, sans attendre ta propre lecture sur le site. Le serveur voit " +
-      "ton adresse IP et les cartes demandées, rien de ton compte.", sharedBox),
+      "ton adresse IP et les cartes demandées, rien de ton compte. Les shiny y ont leurs ventes réelles.", sharedBox),
     h("h3", {}, "Suivi"),
     row("Alerte paquets pleins", "Le nombre de paquets s'affiche en orange sur l'icône de l'extension quand le stock est plein (épingle l'icône). " +
       "Seulement avec un onglet du site ouvert ; ouvertures sur le téléphone comprises.", send("packAlert", state.packAlert)),
@@ -1459,6 +1459,7 @@ function labWarning(lab) {
 const DATA = [
   { key: "prices-v2", label: "Cache des prix", clear: true, backup: true },
   { key: "wmCollection", label: "Collection (relue toutes les 12 h)", clear: true, backup: false },
+  { key: "wmShiny", label: "Ventes shiny reçues", clear: true, backup: false },
   { key: "wmOwned", label: "Cartes possédées ou non (« ✓ »)", clear: true, backup: false },
   { key: "wmPulls", label: "Récap des paquets", clear: false, backup: true },
   { key: "wmPullBaseline", label: "Compteurs repris de « Prix moyen collection »", clear: false, backup: true },

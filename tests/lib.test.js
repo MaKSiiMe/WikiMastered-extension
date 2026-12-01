@@ -546,3 +546,13 @@ test("prix partagés : reçus par défaut, sur Firefox après un clic, jeton fac
   assert.deepEqual(WME.sharedConfig({ on: true, token: " abc " }, true, url), { url, token: "abc" });
   assert.equal(WME.sharedConfig(null, false, ""), null);
 });
+
+test("ventes shiny réelles : la plus récente d'abord, par carte et rareté, sans doublon, 5 au plus", () => {
+  const sale = (id, price, at, added = at) => [id, "c", "L", price, at, added];
+  let book = WME.addShiny(null, [sale("a", 100, 10), sale("b", 200, 30)]);
+  book = WME.addShiny(book, [sale("a", 100, 10, 40), ...[1, 2, 3, 4, 5].map((i) => sale(`x${i}`, i, i))]);
+  const q = WME.shinyQuote(book, "c", "L");
+  assert.deepEqual([q.price, q.at, q.sales.length, q.sales[1]], [200, 30, 5, { price: 100, at: 10 }]);
+  assert.equal(book.since, 40);
+  assert.equal(WME.shinyQuote(book, "c", "UR"), null);
+});
