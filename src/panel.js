@@ -454,10 +454,7 @@ async function collectionView(first) {
       `${fr(sum.unpriced)} sans prix connu (shiny compris)`),
     s.sharedFill && h("p", { className: "muted" }, s.sharedFill),
     sparkline(s.history),
-    h("table", {},
-      h("tr", {}, h("th", {}, "Rareté"), h("th", { className: "num" }, "Exemplaires"), h("th", { className: "num" }, "Valeur"), h("th", { className: "num" }, "Sans prix")),
-      ...sum.byRarity.map((r) => h("tr", {}, h("td", {}, rar(r.rarity)), h("td", { className: "num" }, fr(r.copies)),
-        h("td", { className: "num" }, wb(r.value)), h("td", { className: "num" }, fr(r.unpriced))))),
+    collectionRarities(sum),
     h("button", {
       className: "act", disabled: missingRare === 0,
       on: { click: async (e) => {
@@ -472,6 +469,15 @@ async function collectionView(first) {
     await autoTagBox(),
     (await labActive("discardPanel")) ? await bulkDiscardBox() : null,
   ];
+}
+
+// Répartition de la collection par rareté : les mêmes barres que les paquets, avec la valeur et les cartes sans prix.
+function collectionRarities(sum) {
+  const most = Math.max(...sum.byRarity.map((r) => r.copies), 1);
+  return h("table", { className: "rates" }, ...sum.byRarity.map((r) => h("tr", {}, h("td", {}, rar(r.rarity)),
+    h("td", { className: "bar-cell" }, bar(r.copies, most),
+      h("div", { className: "muted" }, `≈ ${wb(r.value)} WB${r.unpriced ? ` · ${fr(r.unpriced)} sans prix` : ""}`)),
+    h("td", { className: "num" }, fr(r.copies)), h("td", { className: "num" }, pctText(r.copies, sum.copies)))));
 }
 
 // Étiquettes automatiques : thèmes lus sur Wikidata (cochés un par un), « Doublon », « GIF » (src/content.js, autoTag).
