@@ -12,6 +12,7 @@ Uniquement sur wiki-masters.com, avec ta session déjà ouverte sur le site :
 - l'historique des prix et les dernières ventes d'une carte (les mêmes routes que l'onglet « Marché » de la fiche d'une carte) ;
 - ton profil (paquets en stock, pour l'alerte) et tes enchères réglées (pour le bilan) ;
 - ta collection, ta liste de souhaits et tes étiquettes, dans la base de données du site, comme le site lui-même ;
+- si tu actives les alertes de souhaits, les annonces « carte souhaitée en vente » de ta cloche (sans les marquer comme lues) ;
 - sur demande, ta liste d'amis et la collection d'un ami, par les pages du site.
 
 ## Ce qu'elle fait sur le site
