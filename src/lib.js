@@ -640,6 +640,27 @@ const WME = (() => {
     return say("trade", "en trop, trop peu chère pour la vendre");
   }
 
+  /** Trafic d'un article (#34). items : [{ timestamp "AAAAMMJJ00", views }] (jours sans vue absents) ; now : date. Moyenne
+   * par jour des 7 derniers jours complets (recent) et des 28 d'avant (base) : { recent, base, ratio }. */
+  function viewTrend(items, now = Date.now()) {
+    const today = Math.floor(now / 86400e3);
+    let recent = 0;
+    let base = 0;
+    for (const item of items || []) {
+      const t = String(item.timestamp);
+      const age = today - Math.floor(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(4, 6)) - 1, Number(t.slice(6, 8))) / 86400e3);
+      if (age >= 1 && age <= 7) recent += Number(item.views) || 0;
+      else if (age >= 8 && age <= 35) base += Number(item.views) || 0;
+    }
+    recent = Math.round(recent / 7);
+    base = Math.round(base / 28);
+    return { recent, base, ratio: Math.round((recent / Math.max(base, 1)) * 10) / 10 };
+  }
+
+  /** Cartes qui montent : au moins 50 vues par jour et 1,5 fois leur habitude, les plus fortes hausses d'abord. */
+  const risingCards = (cards, max = 20) => cards.filter((c) => c.trend && c.trend.recent >= 50 && c.trend.ratio >= 1.5)
+    .sort((a, b) => b.trend.ratio - a.trend.ratio).slice(0, max);
+
   function filterCollection(rows, titles, priceInfo, criteria = {}, tagsOf = () => [], isMine = () => undefined, isWished = () => false) {
     const groups = new Map();
     const perCard = new Map();
@@ -1438,7 +1459,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

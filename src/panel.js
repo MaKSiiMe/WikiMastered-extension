@@ -505,6 +505,7 @@ async function collectionView(first) {
     h("table", {}, ...sum.top.map((c) => h("tr", {}, h("td", {}, c.title), h("td", {}, rar(c.rarity)),
       h("td", { className: "num" }, `${c.sure ? "" : "≈ "}${wb(c.price)}`)))),
     await autoTagBox(),
+    trafficBox(),
     (await labActive("discardPanel")) ? await bulkDiscardBox() : null,
   ];
 }
@@ -663,6 +664,55 @@ async function autoTagBox() {
   tagsBox.follow = follow;
   follow();
   return tagsBox;
+}
+
+// Trafic Wikipédia (#34) : construit une fois, l'onglet se redessine sans le refaire.
+let viewsBox = null;
+function trafficBox() {
+  if (viewsBox) {
+    viewsBox.follow();
+    return viewsBox;
+  }
+  const status = h("p", { className: "muted" });
+  const result = h("div", {});
+  const button = h("button", { className: "act", on: { click: async () => {
+    // Firefox : consentement demandé pendant le clic (des titres de cartes partent à Wikimedia).
+    if (!await requestAccess([]).catch(() => false)) return;
+    button.disabled = true;
+    const reply = await ask("panel", { action: "viewsRun" });
+    if (!reply.ok) status.textContent = reply.error;
+    follow();
+  } } }, "Chercher les cartes qui montent");
+  let following = false;
+  const follow = async () => {
+    if (following) return;
+    following = true;
+    try {
+      for (;;) {
+        const r = await ask("panel", { action: "viewsStatus" });
+        if (!r.ok || !document.body.contains(status)) return;
+        button.disabled = r.job.running;
+        status.textContent = r.job.running ? `Lecture du trafic : ${fr(r.job.done)} / ${fr(r.job.total)}…`
+          : r.job.error ? `Arrêté : ${r.job.error}` : r.day ? `${fr(r.read)} article(s) lu(s) le ${r.day.slice(6)}/${r.day.slice(4, 6)}.` : "";
+        fill(result, r.rising.length ? h("table", {},
+          h("tr", {}, h("th", {}, "Carte"), h("th", { className: "num" }, "Vues / jour"), h("th", { className: "num" }, "Habitude"), h("th", { className: "num" }, "Hausse")),
+          ...r.rising.map((c) => h("tr", {}, h("td", {}, c.title, c.mine ? null : h("span", { className: "muted" }, " (souhait)")),
+            h("td", { className: "num" }, fr(c.trend.recent)), h("td", { className: "num" }, fr(c.trend.base)), h("td", { className: "num good" }, `× ${fr(c.trend.ratio)}`))))
+          : r.day && !r.job.running ? h("p", { className: "muted" }, "Aucune carte en hausse nette.") : null);
+        if (!r.job.running) return;
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+    } finally {
+      following = false;
+    }
+  };
+  viewsBox = h("div", { className: "box" },
+    h("h3", {}, "Trafic Wikipédia", info("Les 7 derniers jours comparés aux 4 semaines d'avant, pour tes L, UR, SR et tes souhaits (300 articles au plus). " +
+      "Seuls les titres sont envoyés à Wikimedia. En hausse : au moins 50 vues par jour et 1,5 fois l'habitude.")),
+    button, status, result);
+  viewsBox.follow = follow;
+  follow();
+  return viewsBox;
 }
 
 // Défausse en masse (comme DISCARD_MAX_VALUE du bot) : raretés, cote au plus N WB, puis « Voir les cartes » et
@@ -1512,6 +1562,7 @@ const DATA = [
   { key: "wmCollection", label: "Collection (relue toutes les 12 h)", clear: true, backup: false },
   { key: "wmShiny", label: "Ventes shiny reçues", clear: true, backup: false },
   { key: "wmAlerts", label: "Alertes : déjà données", clear: true, backup: false },
+  { key: "wmViews", label: "Trafic Wikipédia du jour", clear: true, backup: false },
   { key: "wmAdvice", label: "Seuils du conseil par carte", clear: false, backup: true },
   { key: "wmOwned", label: "Cartes possédées ou non (« ✓ »)", clear: true, backup: false },
   { key: "wmPulls", label: "Récap des paquets", clear: false, backup: true },
