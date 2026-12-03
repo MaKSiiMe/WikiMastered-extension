@@ -897,6 +897,34 @@ async function filtersView() {
     h("div", {}, ...rarityChips("friendRarities")), readButton, friendStatus,
     h("label", {}, h("input", { type: "checkbox", checked: Boolean(c.notMine), on: { change: (e) => { c.notMine = e.target.checked; } } }), " Seulement celles que je n'ai pas"));
 
+  // Échange équilibré (#38) : lecture seule, l'offre se compose à la main sur le site.
+  const offerResult = h("div", {});
+  const theirCode = h("input", { type: "text", placeholder: "son profil (WM1:…), facultatif", className: "wide" });
+  const offerLines = (title, list, total) => [h("h4", {}, `${title} : ≈ ${wb(total)} WB`),
+    h("table", {}, ...list.map((i) => h("tr", {}, h("td", {}, i.title, " ", rar(i.rarity), i.wanted ? h("span", { className: "muted" }, " (il ou elle la cherche)") : null),
+      h("td", { className: "num" }, wb(i.price)))))];
+  friendBox.append(h("div", {},
+    h("h4", {}, "Échange équilibré", info("Tu reçois ses cartes de ta liste de souhaits, tu donnes des exemplaires en trop de valeur proche. " +
+      "Avec son profil d'intérêt, ce qu'il ou elle cherche passe d'abord. Prix fiables seulement. Rien n'est envoyé : compose l'offre sur le site.")),
+    theirCode,
+    h("button", { className: "act small", on: { click: async () => {
+      const reply = await ask("panel", { action: "tradeOffer", source: c.source, code: theirCode.value.trim() });
+      if (!reply.ok) return fill(offerResult, ...error(reply));
+      fill(offerResult, reply.get.length ? [...offerLines("Tu demandes", reply.get, reply.getTotal), ...offerLines("Tu donnes", reply.give, reply.giveTotal)]
+        : h("p", { className: "muted" }, !reply.theirs ? "Aucune carte de ta liste de souhaits à échanger chez cet ami (raretés lues)."
+          : !reply.spare ? "Aucun exemplaire en trop à lui proposer." : "Pas d'offre équilibrée avec les prix connus."),
+      reply.unpriced ? h("p", { className: "muted" }, `${fr(reply.unpriced)} carte(s) sans prix fiable, écartée(s).`) : null);
+    } } }, "Proposer"),
+    " ",
+    h("button", { className: "act small", on: { click: async (e) => {
+      const button = e.target;
+      const reply = await ask("panel", { action: "myInterest" });
+      if (!reply.ok) return fill(offerResult, ...error(reply));
+      await navigator.clipboard.writeText(reply.code);
+      button.textContent = "Profil copié";
+    } } }, "Copier mon profil"),
+    offerResult));
+
   // Étiquettes de la collection choisie, dans un menu déroulant : toutes celles choisies sont exigées (« Lieu » et
   // « Religion » : temples, églises…). « Sans étiquette » exclut les autres.
   const tagBox = h("div", {});

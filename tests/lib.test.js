@@ -611,3 +611,13 @@ test("trafic Wikipédia : 7 jours contre les 28 d'avant, hausses nettes seulemen
   const card = (title, recent, ratio) => ({ title, trend: { recent, ratio } });
   assert.deepEqual(WME.risingCards([card("a", 300, 2), card("b", 20, 9), card("c", 500, 1.1), card("d", 60, 4)]).map((c) => c.title), ["d", "a"]);
 });
+
+test("profil d'intérêt et offre équilibrée", () => {
+  assert.deepEqual(WME.decodeInterest(WME.encodeInterest(["a", "b", "a"])), ["a", "b"]);
+  assert.equal(WME.decodeInterest("bonjour"), null);
+  assert.deepEqual(WME.decodeInterest("WM1:ok,<x>"), ["ok"]);
+  const c = (id, price, wanted) => ({ id, price, wanted });
+  const offer = WME.balancedOffer([c("x", 1000), c("y", 100)], [c("m1", 60), c("m2", 50, true), c("m3", 500)]);
+  assert.deepEqual([offer.get.map((i) => i.id), offer.give.map((i) => i.id), offer.getTotal, offer.giveTotal], [["y"], ["m2", "m1"], 100, 110]);
+  assert.deepEqual(WME.balancedOffer([c("x", 1000)], [c("m", 10)]).get, []);
+});

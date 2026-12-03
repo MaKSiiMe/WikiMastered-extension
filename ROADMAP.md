@@ -85,7 +85,7 @@ Avec [WikiMastered](https://github.com/MaKSiiMe/WikiMastered) : l'extension affi
 - [x] Alertes : carte souhaitée au marché sous sa cote, fin de tes enchères, temps restant dans le titre de l'onglet. (Toolbox) [#35](https://github.com/MaKSiiMe/WikiMastered-extension/issues/35)
 - [ ] Vérification demandée par le bot : « ! » sur l'icône et notification, avec un bouton vers la page où la faire. [#36](https://github.com/MaKSiiMe/WikiMastered-extension/issues/36)
 - [x] Aide à la décision par carte (garder, échanger, vendre, défausser) avec les règles du bot, pour trier à la main. (BallenghienAlexis) [#37](https://github.com/MaKSiiMe/WikiMastered-extension/issues/37)
-- [ ] Échanges : profils d'intérêt partageables, offre équilibrée proposée. (Toolbox) [#38](https://github.com/MaKSiiMe/WikiMastered-extension/issues/38)
+- [x] Échanges : profils d'intérêt partageables, offre équilibrée proposée. (Toolbox) [#38](https://github.com/MaKSiiMe/WikiMastered-extension/issues/38)
 
 ## Pas prévu
 

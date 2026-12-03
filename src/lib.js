@@ -661,6 +661,46 @@ const WME = (() => {
   const risingCards = (cards, max = 20) => cards.filter((c) => c.trend && c.trend.recent >= 50 && c.trend.ratio >= 1.5)
     .sort((a, b) => b.trend.ratio - a.trend.ratio).slice(0, max);
 
+  // ------------------------------------------------------------------ échanges (#38) : profil d'intérêt, offre équilibrée
+  const INTEREST = "WM1:"; // suivi des identifiants des cartes recherchées, séparés par des virgules
+  const encodeInterest = (ids) => INTEREST + [...new Set(ids)].slice(0, 1000).join(",");
+  /** Code collé par le joueur -> identifiants, ou null si ce n'en est pas un. */
+  function decodeInterest(text) {
+    const code = String(text || "").trim();
+    if (!code.startsWith(INTEREST)) return null;
+    return code.slice(INTEREST.length).split(",").filter((id) => /^[\w-]{1,64}$/.test(id)).slice(0, 1000);
+  }
+
+  /**
+   * Offre à peu près équilibrée. want : ses cartes que je cherche ; spare : mes exemplaires qu'il peut vouloir
+   * ({ id, title, rarity, price, wanted (dans son profil) }, une ligne par exemplaire proposable). Je demande ses plus
+   * chères (max cartes au plus), puis je donne d'abord ce qu'il cherche, de la plus chère à la moins chère, sans dépasser
+   * le total de plus de 10 %. Si mes cartes ne suffisent pas, j'en demande moins. -> { get, give, getTotal, giveTotal }
+   */
+  function balancedOffer(want, spare, max = 5) {
+    const sum = (list) => list.reduce((n, c) => n + c.price, 0);
+    const mine = [...spare].sort((a, b) => Number(Boolean(b.wanted)) - Number(Boolean(a.wanted)) || b.price - a.price);
+    const match = (target) => {
+      const give = [];
+      for (const c of mine) {
+        if (give.length >= max * 2 || sum(give) >= target * 0.9) break;
+        if (sum(give) + c.price <= target * 1.1) give.push(c);
+      }
+      return give;
+    };
+    let get = [...want].sort((a, b) => b.price - a.price).slice(0, max);
+    // De la demande la plus large à une seule carte : la première que mes cartes couvrent à 90 %.
+    while (get.length) {
+      for (let start = 0; start + get.length <= want.length && start < 50; start++) {
+        const ask = [...want].sort((a, b) => b.price - a.price).slice(start, start + get.length);
+        const give = match(sum(ask));
+        if (sum(give) >= sum(ask) * 0.9) return { get: ask, give, getTotal: sum(ask), giveTotal: sum(give) };
+      }
+      get = get.slice(0, -1);
+    }
+    return { get: [], give: [], getTotal: 0, giveTotal: 0 };
+  }
+
   function filterCollection(rows, titles, priceInfo, criteria = {}, tagsOf = () => [], isMine = () => undefined, isWished = () => false) {
     const groups = new Map();
     const perCard = new Map();
@@ -1459,7 +1499,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;
