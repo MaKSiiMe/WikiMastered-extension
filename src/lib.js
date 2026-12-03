@@ -1279,6 +1279,8 @@ const WME = (() => {
       detail: "Les cartes de ta liste d'attente (onglet Enchères, Vente) sont mises aux enchères dès qu'un créneau de vente se libère, sans confirmation. Il faut un onglet du site ouvert." },
     { id: "claimAchievements", label: "Réclamer les succès",
       detail: "Bouton « Tout réclamer » (onglet Collection) et, en option, réclamation toute seule des récompenses des succès débloqués." },
+    { id: "openNext", label: "Ouvrir le paquet suivant depuis le panneau",
+      detail: "Bouton « Ouvrir le prochain » (onglet Paquets) : clique pour toi sur « Continuer » puis « Ouvrir un paquet » du site, un paquet par clic." },
   ];
   // Prix partagés : adresse du serveur commun (server/), sans aucun jeton ici. Vide : fonction éteinte.
   const SHARED_URL = "https://wikimastered-share.wikimastered-share.workers.dev";

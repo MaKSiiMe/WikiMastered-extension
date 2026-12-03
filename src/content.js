@@ -2053,8 +2053,12 @@
     if (!/^[\w-]{1,64}$/.test(String(copy))) throw new Error("Exemplaire inconnu.");
     if (!(amount >= 1)) throw new Error("Prix de départ : au moins 1 WB.");
     if (!DURATIONS.includes(Number(minutes))) throw new Error("Durée inconnue.");
-    const collection = await store.get(COLLECTION_KEY, null);
-    const row = collection && collection.rows.find((r) => r[0] === String(copy));
+    let collection = await store.get(COLLECTION_KEY, null);
+    let row = collection && collection.rows.find((r) => r[0] === String(copy));
+    if (!row) {
+      collection = await readCollection(true);
+      row = collection.rows.find((r) => r[0] === String(copy));
+    }
     if (!row) throw new Error("Exemplaire introuvable dans ta collection : relis-la.");
     if (row[4]) throw new Error("Favori : le site ne le met pas en vente (retire-le des favoris d'abord).");
     // `sent` : sans réponse claire du site, la vente a peut-être eu lieu (la file ne la rejoue alors jamais).
@@ -2474,6 +2478,84 @@
     await claimAll();
   }).catch(() => {});
 
+  // ------------------------------------------------------------------ le dernier paquet, carte par carte : favori et
+  // étiquettes (les écritures de l'éditeur du site), et le paquet suivant sur un clic. Seulement les cartes du dernier
+  // paquet ouvert dans cet onglet.
+  const inPack = (copy) => {
+    const card = lastPack && lastPack.cards.find((c) => c.copy === String(copy));
+    if (!card) throw new Error("Cette carte n'est pas dans le dernier paquet.");
+    return card;
+  };
+
+  async function packInfo() {
+    if (!lastPack) return { at: 0, cards: [], tags: {} };
+    let collection = await readCollection(false);
+    const known = new Set(collection.rows.map((r) => r[0]));
+    if (lastPack.cards.some((c) => !c.discarded && !known.has(c.copy))) collection = await readCollection(true);
+    const total = new Map();
+    for (const r of collection.rows) total.set(r[1], (total.get(r[1]) || 0) + r[3]);
+    const cards = lastPack.cards.filter((c) => !c.discarded).map((c) => {
+      const row = collection.rows.find((r) => r[0] === c.copy);
+      return row && { copy: c.copy, id: row[1], title: c.title, rarity: c.rarity, shiny: c.shiny, starred: Boolean(row[4]),
+        total: total.get(row[1]), price: c.shiny ? null : (cardPrice(row[1], c.rarity) || {}).avg ?? null,
+        tags: (collection.cardTags || {})[c.copy] || [] };
+    }).filter(Boolean);
+    return { at: lastPack.at, cards, tags: collection.tags || {} };
+  }
+
+  // La collection gardée suit l'écriture, pour que les filtres et la vente par règle la voient tout de suite.
+  async function patchCollection(change) {
+    const collection = await store.get(COLLECTION_KEY, null);
+    if (!collection) return;
+    change(collection);
+    await store.set(COLLECTION_KEY, collection);
+  }
+
+  async function packStar(copy, on) {
+    const card = inPack(copy);
+    const a = await supaAccess();
+    const response = await supaWrite("PATCH", `user_cards?id=eq.${encodeURIComponent(card.copy)}&user_id=eq.${encodeURIComponent(a.userId)}`, { starred: Boolean(on) });
+    if (!response.ok) throw new Error(`Favori refusé (HTTP ${response.status})`);
+    await patchCollection((c) => { for (const row of c.rows) if (row[0] === card.copy) row[4] = on ? 1 : 0; });
+  }
+
+  async function packTag(copy, tag, on) {
+    const card = inPack(copy);
+    if (!/^[\w-]{1,64}$/.test(String(tag))) throw new Error("Étiquette inconnue.");
+    const response = on ? await supaWrite("POST", "user_card_tags", { user_card_id: card.copy, tag_id: tag })
+      : await supaWrite("DELETE", `user_card_tags?tag_id=eq.${encodeURIComponent(tag)}&user_card_id=eq.${encodeURIComponent(card.copy)}`);
+    if (!response.ok && response.status !== 409) throw new Error(`Étiquette refusée (HTTP ${response.status})`);
+    await patchCollection((c) => {
+      const links = ((c.cardTags ||= {})[card.copy] || []).filter((t) => t !== tag);
+      c.cardTags[card.copy] = on ? [...links, tag] : links;
+    });
+  }
+
+  // « Ouvrir le prochain » : les boutons du site, comme le joueur. Les cartes doivent être toutes révélées.
+  async function openNextPack() {
+    if (!location.pathname.startsWith("/pulls")) throw new Error("Ouvre la page des paquets du site.");
+    const openButton = () => {
+      const img = document.querySelector('button img[alt="Ouvrir un paquet"]');
+      return img && img.closest("button");
+    };
+    if (!openButton()) {
+      const buttons = [...document.querySelectorAll("button")];
+      const next = buttons.find((b) => /^continuer$/i.test(b.textContent.trim()));
+      if (!next) throw new Error(buttons.some((b) => /^encore \d+ cartes?$/i.test(b.textContent.trim()))
+        ? "Finis d'abord de révéler les cartes." : "Bouton du paquet suivant introuvable sur la page.");
+      next.click();
+    }
+    for (let i = 0; i < 25; i++) {
+      const button = openButton();
+      if (button && !button.disabled) {
+        button.click();
+        return;
+      }
+      await sleep(200);
+    }
+    throw new Error("Aucun paquet à ouvrir.");
+  }
+
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
     startSharedFill(refresh);
@@ -2831,6 +2913,10 @@
         : message.action === "wishlist" ? panelWishlist(Boolean(message.refresh)).then((data) => ({ ok: true, ...data }))
         : message.action === "loadWishPrices" ? loadWishPrices().then((count) => ({ ok: true, count }))
         : message.action === "tagStatus" ? tagStatus().then((data) => ({ ok: true, ...data }))
+        : message.action === "packInfo" ? packInfo().then((data) => ({ ok: true, ...data }))
+        : message.action === "packStar" ? packStar(message.copy, message.on).then(() => ({ ok: true }))
+        : message.action === "packTag" ? packTag(message.copy, message.tag, message.on).then(() => ({ ok: true }))
+        : message.action === "openNext" ? needLab("openNext").then(openNextPack).then(() => ({ ok: true }))
         : message.action === "claimList" ? needLab("claimAchievements").then(claimCheck).then((list) => ({ ok: true, list }))
         : message.action === "claimAll" ? needLab("claimAchievements").then(claimAll).then((data) => ({ ok: true, ...data }))
         : message.action === "dealGains" ? dealGains().then((data) => ({ ok: true, ...data }))

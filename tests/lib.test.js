@@ -478,7 +478,7 @@ test("fonctions avancées : actives seulement cochées", () => {
   assert.equal(WME.labOn({ unlocked: ["openPacks"], on: ["openPacks"] }, "openPacks"), true); // stockage d'avant la 1.2
   assert.equal(WME.labOn({ unlocked: ["openPacks"], on: [] }, "openPacks"), false); // débloquée avant la 1.2, pas cochée
   assert.equal(WME.labOn({ on: "openPacks" }, "openPacks"), false); // stockage abîmé
-  assert.deepEqual(WME.LABS.map((l) => l.id), ["openPacks", "discardOnOpen", "discardPanel", "sellPanel", "autoSell", "claimAchievements"]);
+  assert.deepEqual(WME.LABS.map((l) => l.id), ["openPacks", "discardOnOpen", "discardPanel", "sellPanel", "autoSell", "claimAchievements", "openNext"]);
   for (const lab of WME.LABS) assert.ok(lab.label && lab.detail, lab.id);
 });
 

@@ -7,6 +7,7 @@
 // (message au content script).
 const WME_NEWS = [
   { version: "1.5.0", items: [
+    { text: "Paquets : sur le dernier paquet, vendre, mettre en favori et étiqueter chaque carte ; en fonction avancée, « Ouvrir le prochain »." },
     { text: "Collection : lire les prix manquants des raretés de ton choix, C, PC et R comprises." },
     { text: "Collection : « Réclamer les succès » (fonction avancée), en un clic ou tout seul." },
     { text: "Enchères, Vente : « Vendre par règle » (fonction avancée, vente automatique) met aux enchères toutes les cartes sous le prix que tu choisis, au fil des créneaux libres." },
