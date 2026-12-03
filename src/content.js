@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -2331,6 +2331,40 @@
     return { job: viewsJob, day: saved && saved.day, read: cards.length, rising: risingCards(cards) };
   }
 
+  // ------------------------------------------------------------------ échange équilibré (#38) avec un ami déjà lu.
+  // Lecture seule : l'offre se compose à la main sur le site. Prix fiables seulement, jamais un favori ni un shiny.
+  async function tradeOffer(pseudo, code) {
+    const friend = friendCache.get(String(pseudo || "").toLowerCase());
+    if (!friend) throw new Error(`Collection de ${pseudo} pas encore lue : clique sur « Lire sa collection ».`);
+    const interest = code ? decodeInterest(code) : [];
+    if (!interest) throw new Error("Profil illisible : il commence par « WM1: ».");
+    const wanted = new Set(interest);
+    const wishes = new Set((await readWishlist(false)).map((w) => w.id));
+    const collection = await readCollection(false);
+    const priced = (id, rarity) => {
+      const p = cardPriceInfo(id, rarity);
+      return p.state === "price" && p.sure ? p.avg : null;
+    };
+    const entry = (titles, id, rarity) => ({ id, title: titles[id] || id, rarity, price: priced(id, rarity) });
+    const theirs = new Map(); // une ligne par carte qu'il peut me donner
+    for (const [, id, rarity, , starred, shiny] of friend.rows) {
+      if (wishes.has(id) && !starred && !shiny) theirs.set(id, entry(friend.titles, id, rarity));
+    }
+    const has = new Set(friend.rows.map((r) => r[1]));
+    const total = new Map();
+    for (const r of collection.rows) total.set(r[1], (total.get(r[1]) || 0) + r[3]);
+    const spare = new Map(); // un exemplaire en trop par carte : celui qu'il cherche, sinon qu'il n'a pas (raretés lues)
+    for (const [, id, rarity, , starred, shiny] of collection.rows) {
+      if (starred || shiny || total.get(id) < 2 || wishes.has(id)) continue;
+      const looked = wanted.has(id) || (friend.rarities.includes(rarity) && !has.has(id));
+      if (looked) spare.set(id, { ...entry(collection.titles, id, rarity), wanted: wanted.has(id) });
+    }
+    const usable = (list) => [...list.values()].filter((c) => c.price !== null);
+    return { ...balancedOffer(usable(theirs), usable(spare)), theirs: theirs.size, spare: spare.size,
+      unpriced: [...theirs.values(), ...spare.values()].filter((c) => c.price === null).length };
+  }
+  const myInterest = async () => encodeInterest((await readWishlist(false)).map((w) => w.id));
+
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
     startSharedFill(refresh);
@@ -2685,6 +2719,8 @@
         : message.action === "wishlist" ? panelWishlist(Boolean(message.refresh)).then((data) => ({ ok: true, ...data }))
         : message.action === "loadWishPrices" ? loadWishPrices().then((count) => ({ ok: true, count }))
         : message.action === "tagStatus" ? tagStatus().then((data) => ({ ok: true, ...data }))
+        : message.action === "tradeOffer" ? tradeOffer(message.source, message.code).then((data) => ({ ok: true, ...data }))
+        : message.action === "myInterest" ? myInterest().then((code) => ({ ok: true, code }))
         : message.action === "viewsRun" ? Promise.resolve().then(() => { startViews(); return { ok: true }; })
         : message.action === "viewsStatus" ? viewsStatus().then((data) => ({ ok: true, ...data }))
         : message.action === "tagRun" ? Promise.resolve().then(() => { autoTag(); return { ok: true }; })

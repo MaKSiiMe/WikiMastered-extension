@@ -21,6 +21,8 @@ Par défaut, rien : elle ne fait que lire. Deux options, coupées par défaut, �
 
 Les fonctions qui agissent sur ton compte (ouverture auto des paquets, défausse, mise en vente, vente automatique) sont des fonctions avancées, coupées par défaut : chacune s'active par sa case dans les Réglages, après un avertissement accepté. La défausse et la mise en vente depuis le panneau demandent en plus une confirmation à chaque fois ; elles utilisent les mêmes requêtes que les boutons du site. La vente automatique met aux enchères, sans confirmation, les cartes que tu as placées dans sa liste d'attente.
 
+« Copier mon profil » met dans ton presse-papiers les identifiants des cartes de ta liste de souhaits : rien n'est envoyé, c'est toi qui le transmets.
+
 ## Ce qu'elle garde
 
 Tout est gardé dans le stockage de l'extension, sur ton ordinateur (`chrome.storage.local`) : prix, collection, réglages, récap des paquets. Rien n'est envoyé au développeur. Le panneau « Réglages » montre la taille de chaque donnée, permet de la vider et d'en faire une sauvegarde.
