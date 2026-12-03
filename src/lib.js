@@ -1352,6 +1352,35 @@ const WME = (() => {
     return { pick: null, notes };
   }
 
+  // ------------------------------------------------------------------ vente par règle
+  const RULE_AGAIN_MS = 86400e3; // un exemplaire mis en vente par la règle n'est pas remis avant 24 h (invendue)
+
+  /**
+   * Exemplaires que la règle mettrait en vente, les plus chers d'abord. rule : { rarities, maxPrice (cote STRICTEMENT en
+   * dessous), keepOne, neverSold, tags ("all" ou identifiants des étiquettes permises), base (mise de départ fixe, ou
+   * null : la cote) } ; selling : mes ventes en cours ; tried : { exemplaire: date }. Jamais un favori ni un shiny, mêmes
+   * protections que la défausse en masse. -> { list: [{ copy, cardId, rarity, price, base }], unknown: [cartes sans
+   * prix lu], protected }
+   */
+  function ruleSales(rows, cardTags, rule, selling, priceInfo, tried = {}, now = Date.now()) {
+    const limit = Number(rule && rule.maxPrice);
+    if (!(limit > 0)) return { list: [], unknown: [], protected: 0 };
+    // Exemplaires empilés sur une ligne (nombre > 1) : comptés un par un, la défausse les protégerait tous.
+    const single = (rows || []).flatMap((r) => Array.from({ length: Math.max(1, Number(r[3]) || 1) }, () => [r[0], r[1], r[2], 1, ...r.slice(4)]));
+    const found = bulkDiscardPicks(single, cardTags, { ...rule, maxPrice: Number.MAX_SAFE_INTEGER }, priceInfo);
+    const rarities = new Set(rule.rarities || []);
+    const onSale = new Set((selling || []).map((a) => `${a.cardId}|${a.rarity}`));
+    const fixed = Number(rule.base) >= 1 ? Math.round(Number(rule.base)) : null;
+    const list = [...new Map(found.picks.map((p) => [p.copy, p])).values()]
+      .filter((p) => !p.shiny && rarities.has(p.rarity) && (p.price === null || p.price < limit))
+      .filter((p) => !onSale.has(`${p.id}|${p.rarity}`) && !(now - tried[p.copy] < RULE_AGAIN_MS))
+      .map((p) => ({ copy: p.copy, cardId: p.id, rarity: p.rarity, price: p.price, base: fixed || Math.max(1, Math.round(p.price || 1)) }))
+      .sort((a, b) => (b.price || 0) - (a.price || 0));
+    const unknown = [...new Set((rows || []).filter(([, id, rarity, , starred, shiny]) => !starred && !shiny && rarities.has(rarity) &&
+      (priceInfo(id, rarity) || { state: "unknown" }).state === "unknown").map((r) => r[1]))];
+    return { list, unknown, protected: found.protected };
+  }
+
   // ------------------------------------------------------------------ étiquettes automatiques (thèmes, doublons, GIF)
   // Règles des thèmes : src/themes.js ; lectures de Wikipédia et Wikidata : src/wikidata.js.
 
@@ -1539,7 +1568,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

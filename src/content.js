@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, dealProfit, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, dealProfit, ruleSales, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -62,6 +62,7 @@
   const PACK_READ_MS = 45e3;
   const SHINY_KEY = "wmShiny";          // ventes shiny réelles reçues du serveur commun (addShiny, src/lib.js)
   const SHINY_SYNC_MS = 10 * 60e3;
+  const SELL_RULE_KEY = "wmSellRule";  // vente par règle : { on, rarities, maxPrice, minutes, base, keepOne, neverSold, tagged }
   const SELL_KEY = "wmSellQueue";       // liste d'attente de vente : { items, paused, nextAt, tries, notes, log }
   const SELL_TICK_MS = 15e3;            // la file est regardée toutes les 15 s…
   const SELL_CHECK_MS = 60e3;           // … mais le marché relu au plus une fois par minute
@@ -2119,7 +2120,9 @@
   async function sellNext() {
     if (!labOn(labs, "autoSell")) return;
     const q = await readQueue();
-    if (!q.items.length || q.paused || Date.now() < q.nextAt) return;
+    const rule = await store.get(SELL_RULE_KEY, null);
+    const auto = Boolean(rule && rule.on);
+    if ((!q.items.length && !auto) || q.paused || Date.now() < q.nextAt) return;
     await delayQueue(SELL_CHECK_MS); // réservé : un autre onglet ne regarde pas en même temps
     let market;
     let collection;
@@ -2135,20 +2138,35 @@
     }
     for (const item of q.items) if (!item.base) want(item.cardId, "background", item.rarity);
     const { pick, notes } = sellPlan(q.items, collection.rows, market.selling, market.max, cardPriceInfo);
-    // L'entrée sort de la liste avant l'envoi (sauf si elle vient d'être retirée, ou la file mise en pause).
+    // La liste d'attente passe avant la règle.
+    let sale = pick;
+    if (!sale && auto) {
+      const found = ruleSales(collection.rows, collection.cardTags, ruleWithTags(rule, collection), market.selling, cardPriceInfo, q.tried);
+      for (const id of found.unknown.slice(0, 40)) want(id, "background");
+      if (found.list.length) {
+        const next = found.list[0];
+        sale = { ...next, rule: { title: collection.titles[next.cardId] || next.cardId, rarity: next.rarity, minutes: Number(rule.minutes), copy: next.copy } };
+      }
+    }
+    // L'entrée sort de la liste (ou l'exemplaire de la règle est noté) avant l'envoi : jamais deux fois sur un doute.
     const item = await updateQueue((now) => {
       now.notes = notes;
-      if (!pick || now.paused || !labOn(labs, "autoSell")) return null;
-      const index = now.items.findIndex((i) => i.key === pick.key);
+      if (!sale || now.paused || !labOn(labs, "autoSell")) return null;
+      if (sale.rule) {
+        const recent = Object.entries(now.tried || {}).filter(([, at]) => Date.now() - at < 86400e3);
+        now.tried = { ...Object.fromEntries(recent), [sale.copy]: Date.now() };
+        return sale.rule;
+      }
+      const index = now.items.findIndex((i) => i.key === sale.key);
       return index < 0 ? null : now.items.splice(index, 1)[0];
     });
     if (!item) return;
     try {
-      await sellCopy(pick.copy, pick.base, item.minutes);
+      await sellCopy(sale.copy, sale.base, item.minutes);
       await updateQueue((now) => {
         now.tries = 0;
         now.nextAt = Date.now() + SELL_TICK_MS;
-        now.log = [{ at: Date.now(), title: item.title, rarity: item.rarity, base: pick.base }, ...now.log].slice(0, 20);
+        now.log = [{ at: Date.now(), title: item.title, rarity: item.rarity, base: sale.base }, ...now.log].slice(0, 20);
       });
       mineCache = null;
     } catch (error) {
@@ -2158,10 +2176,11 @@
         return;
       }
       await updateQueue((now) => {
-        now.items.unshift(item);
+        if (!item.copy) now.items.unshift(item);
+        else if (now.tried) delete now.tried[item.copy]; // refus clair : rien n'est parti
         now.tries += 1;
         now.nextAt = Date.now() + (error && error.limited ? SELL_LIMIT_MS : 2 * SELL_CHECK_MS);
-        now.notes[item.key] = message;
+        if (item.key) now.notes[item.key] = message;
         if ((error && error.verify) || now.tries >= SELL_TRIES) {
           now.paused = `« ${item.title} » : ${message}`;
           now.tries = 0;
@@ -2169,6 +2188,25 @@
       });
     }
   }
+  // Étiquettes permises par la règle : toutes, sinon seulement « Doublon » (posée par l'extension sur les exemplaires en
+  // trop) ; une carte avec une autre étiquette est gardée. Étiquettes illisibles : rien d'étiqueté ne peut être écarté,
+  // la règle ne vend rien.
+  function ruleWithTags(rule, collection) {
+    if (collection.tagsError) return { ...rule, maxPrice: 0 };
+    return { ...rule, tags: rule.tagged ? "all" : Object.entries(collection.tags || {}).filter(([, n]) => tagKey(n) === tagKey("Doublon")).map(([id]) => id) };
+  }
+
+  // Aperçu de la règle (panneau) : rien n'est vendu.
+  async function rulePreview(rule) {
+    const collection = await readCollection(false);
+    if (collection.tagsError) throw new Error(`Étiquettes illisibles : ${collection.tagsError}`);
+    const market = await readMarketMine(false);
+    const found = ruleSales(collection.rows, collection.cardTags, ruleWithTags(rule, collection), market.selling, cardPriceInfo, (await readQueue()).tried);
+    for (const id of found.unknown.slice(0, 200)) want(id, "background");
+    return { count: found.list.length, unknown: found.unknown.length, protected: found.protected, max: market.max,
+      cards: found.list.slice(0, 100).map((c) => ({ title: collection.titles[c.cardId] || c.cardId, rarity: c.rarity, price: c.price, base: c.base })) };
+  }
+
   const sellTick = () => locked("wme-sell-run", { ifAvailable: true }, sellNext).catch(() => {});
 
   // ------------------------------------------------------------------ bilan, alerte paquets
@@ -2722,6 +2760,9 @@
         : message.action === "friendStatus" ? Promise.resolve({ ok: true, ...friendStatus() })
         : message.action === "sell" ? needLab("sellPanel").then(() => sellCopy(message.copy, message.base, message.minutes)).then((r) => ({ ok: true, ...r }))
         : message.action === "sellQueueAdd" ? needLab("autoSell").then(() => queueSale(message.item || {})).then((count) => ({ ok: true, count }))
+        : message.action === "sellRulePreview" ? needLab("autoSell").then(() => rulePreview(message.rule || {})).then((data) => ({ ok: true, ...data }))
+        : message.action === "sellRuleSet" ? needLab("autoSell").then(() => store.set(SELL_RULE_KEY, message.rule))
+          .then(() => updateQueue((q) => { q.nextAt = 0; })).then(() => ({ ok: true }))
         : message.action === "sellQueueRemove" ? updateQueue((q) => { q.items = q.items.filter((i) => i.key !== message.key); }).then(() => ({ ok: true }))
         : message.action === "sellQueuePause" ? updateQueue((q) => { q.paused = message.on ? "en pause à ta demande" : ""; q.tries = 0; q.nextAt = 0; }).then(() => ({ ok: true }))
         : message.action === "loadCardPrices" ? Promise.resolve((message.ids || []).slice(0, 5000).forEach((id) => want(String(id), "background")))

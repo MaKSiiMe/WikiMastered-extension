@@ -631,3 +631,20 @@ test("bilan : regroupement par semaine, profit des reventes et achats gardés", 
   const g = WME.dealProfit(book);
   assert.deepEqual([g.realized.map((r) => r.profit), g.total, g.held.map((h) => [h.cardId, h.paid])], [[60], 60, [["b", 7]]]);
 });
+
+test("vente par règle : sous le prix, un exemplaire gardé, ni favori ni shiny, pas deux fois", () => {
+  const rows = [["a1", "a", "C", 1, 0, 0, 1], ["a2", "a", "C", 1, 0, 0, 1], ["b1", "b", "C", 1, 0, 0, 1], ["c1", "c", "C", 1, 1, 0, 1],
+    ["c2", "c", "C", 1, 0, 0, 1], ["d1", "d", "C", 1, 0, 1, 1], ["d2", "d", "C", 1, 0, 1, 1], ["e1", "e", "C", 1, 0, 0, 1], ["f1", "f", "L", 1, 0, 0, 1]];
+  const avg = { a: 10, b: 5, c: 49, d: 3, e: 50 };
+  const price = (id) => (id in avg ? { state: "price", avg: avg[id], sure: false } : { state: "unknown" });
+  const rule = { rarities: ["C"], maxPrice: 50, keepOne: true, tags: [] };
+  const copies = (r, selling = [], tried = {}) => WME.ruleSales(rows, {}, r, selling, price, tried, 1000).list.map((p) => p.copy);
+  assert.deepEqual(copies(rule).map((c) => c[0]).sort(), ["a", "c"]);
+  assert.deepEqual(copies({ ...rule, keepOne: false }).sort(), ["a1", "a2", "b1", "c2"]);
+  assert.deepEqual(copies({ ...rule, keepOne: false }, [{ cardId: "a", rarity: "C" }], { b1: 900 }), ["c2"]);
+  assert.equal(WME.ruleSales(rows, {}, { ...rule, base: 1 }, [], price).list[0].base, 1);
+  assert.deepEqual(WME.ruleSales(rows, { c2: ["t"] }, rule, [], price).list.map((p) => p.cardId), ["a"]);
+  assert.deepEqual(copies({ ...rule, maxPrice: null }), []);
+  // trois exemplaires empilés sur une ligne : un seul part à la fois
+  assert.deepEqual(WME.ruleSales([["s", "a", "C", 3, 0, 0, 1]], {}, rule, [], price).list.map((p) => p.copy), ["s"]);
+});
