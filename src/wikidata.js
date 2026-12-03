@@ -17,22 +17,40 @@ const WMW = (() => {
   const ENTITY = "http://www.wikidata.org/entity/";
   const CLAIMS = { P31: "p31", P279: "p279", P106: "p106", P171: "p171" };
 
+  // Panne passagère (réseau, 429, 5xx, réponse coupée) : deux nouveaux essais, après 3 puis 15 s (ou le délai demandé
+  // par le service, au plus 60 s). Une page d'erreur sans en-tête CORS arrive comme une panne réseau.
+  const RETRY_MS = [3000, 15000];
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
   let last = 0;
   async function request(url, init) {
-    const wait = last + SPACING_MS - Date.now();
-    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    let response;
-    try {
-      response = await fetch(url, { credentials: "omit", ...init });
-    } finally {
-      last = Date.now();
-    }
-    if (!response.ok) throw new Error(`${new URL(url).hostname} : HTTP ${response.status}`);
-    try {
-      return await response.json();
-    } catch (_) {
-      // Requête trop longue : le service SPARQL coupe la réponse en plein JSON, avec un statut 200.
-      throw new Error(`${new URL(url).hostname} : réponse coupée`);
+    const host = new URL(url).hostname;
+    for (let attempt = 0; ; attempt++) {
+      const wait = last + SPACING_MS - Date.now();
+      if (wait > 0) await sleep(wait);
+      let response = null;
+      try {
+        response = await fetch(url, { credentials: "omit", ...init });
+      } catch (_) {
+        // pas de réponse du tout
+      } finally {
+        last = Date.now();
+      }
+      let error = `${host} : injoignable (réseau, service en panne ou bloqueur)`;
+      if (response && response.ok) {
+        try {
+          return await response.json();
+        } catch (_) {
+          // Requête trop longue : le service SPARQL coupe la réponse en plein JSON, avec un statut 200.
+          error = `${host} : réponse coupée`;
+        }
+      } else if (response) {
+        error = `${host} : HTTP ${response.status}`;
+        if (response.status !== 429 && response.status < 500) throw new Error(error);
+      }
+      if (attempt >= RETRY_MS.length) throw new Error(error);
+      const asked = Number(response && response.headers && response.headers.get("retry-after")) * 1000;
+      await sleep(Math.min(60e3, Math.max(RETRY_MS[attempt], asked || 0)));
     }
   }
 

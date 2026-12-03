@@ -533,6 +533,8 @@ async function autoTagBox() {
   const o = { themes: [], duplicate: false, gif: false, auto: false, ...((first.ok && first.options) || {}) };
   const themes = (first.ok && first.themes) || [];
   const status = h("p", { className: "muted" });
+  const warning = h("p", { className: "warn" });
+  const partial = (list) => (list && list.length ? `Incomplet : ${list.join(" ; ")}. Relance plus tard, la lecture reprend où elle s'est arrêtée.` : "");
   const missingLine = h("p", { className: "muted" });
   const result = h("div", {});
   const any = () => o.themes.length || o.duplicate || o.gif;
@@ -577,7 +579,8 @@ async function autoTagBox() {
   const showPreview = (job) => {
     const { total, rows } = listOf(job.preview, false);
     if (!total) {
-      result.replaceChildren(h("p", {}, "Rien à faire : tes cartes ont déjà les bonnes étiquettes."));
+      const partly = job.warnings && job.warnings.length;
+      result.replaceChildren(h("p", {}, partly ? "Rien à poser pour les cartes déjà classées." : "Rien à faire : tes cartes ont déjà les bonnes étiquettes."));
       return;
     }
     const go = h("button", { className: "act primary", on: { click: async () => {
@@ -597,6 +600,7 @@ async function autoTagBox() {
     const j = r.job;
     const last = r.last;
     previewButton.disabled = !any() || Boolean(j && j.running);
+    warning.textContent = partial((j || last || {}).warnings);
     const missing = any() && Array.isArray(r.missing) ? r.missing : [];
     missingLine.textContent = missing.length ? `Pas encore sur ton compte, créées par l'extension à la pose : ${missing.join(", ")}.` : "";
     if (j && j.running) {
@@ -655,7 +659,7 @@ async function autoTagBox() {
     check("gif", " « GIF » sur un exemplaire de chaque carte animée"),
     check("auto", " Poser toute seule toutes les 6 h, sans aperçu (une page du site ouverte)"),
     missingLine,
-    previewButton, status, result);
+    previewButton, status, warning, result);
   tagsBox.follow = follow;
   follow();
   return tagsBox;
