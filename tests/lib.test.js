@@ -602,3 +602,12 @@ test("conseil par carte : garder d'abord, puis selon le prix de l'exemplaire en 
   const found = WME.filterCollection(rows, {}, () => price(500), { adviceRules: {}, advice: "sell" });
   assert.deepEqual(found.items.map((i) => [i.id, i.advice.action]), [["a", "sell"]]);
 });
+
+test("trafic Wikipédia : 7 jours contre les 28 d'avant, hausses nettes seulement", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  const day = (age, views) => ({ timestamp: new Date(now - age * 86400e3).toISOString().slice(0, 10).replaceAll("-", "") + "00", views });
+  const items = [...Array.from({ length: 7 }, (_, i) => day(i + 1, 300)), ...Array.from({ length: 28 }, (_, i) => day(i + 8, 100)), day(0, 9999), day(40, 9999)];
+  assert.deepEqual(WME.viewTrend(items, now), { recent: 300, base: 100, ratio: 3 });
+  const card = (title, recent, ratio) => ({ title, trend: { recent, ratio } });
+  assert.deepEqual(WME.risingCards([card("a", 300, 2), card("b", 20, 9), card("c", 500, 1.1), card("d", 60, 4)]).map((c) => c.title), ["d", "a"]);
+});

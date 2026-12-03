@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -2292,6 +2292,45 @@
   }
   const alertTick = () => locked("wme-alerts", { ifAvailable: true }, alertRead).catch(() => {}).then(showTitle).catch(() => {});
 
+  // ------------------------------------------------------------------ trafic Wikipédia (#34), à la demande : mes L, UR, SR
+  // et mes souhaits (300 titres au plus), une lecture par article et par jour. Seuls les titres vont à Wikimedia.
+  const VIEWS_KEY = "wmViews"; // { day, titles: { titre: { recent, base, ratio } } }
+  const VIEWS_MAX = 300;
+  let viewsJob = { running: false, done: 0, total: 0, error: "" };
+
+  async function readViews() {
+    const collection = await readCollection(false);
+    const wishes = await readWishlist(false).catch(() => []);
+    const order = collection.rows.filter((r) => ["L", "UR", "SR"].includes(r[2])).sort((a, b) => rank(b[2]) - rank(a[2]))
+      .map((r) => collection.titles[r[1]]).filter(Boolean);
+    const titles = [...new Set([...wishes.map((w) => w.title), ...order])].slice(0, VIEWS_MAX);
+    const stamp = (days) => new Date(Date.now() - days * 86400e3).toISOString().slice(0, 10).replaceAll("-", "");
+    const day = stamp(0);
+    let saved = await store.get(VIEWS_KEY, null);
+    if (!saved || saved.day !== day) saved = { day, titles: {} };
+    const todo = titles.filter((t) => !saved.titles[t]);
+    viewsJob.total = todo.length;
+    for (const [i, title] of todo.entries()) {
+      saved.titles[title] = viewTrend(await WMW.views(title, stamp(36), stamp(1)));
+      viewsJob.done = i + 1;
+      if (i % 20 === 19 || i === todo.length - 1) await store.set(VIEWS_KEY, saved);
+    }
+  }
+
+  function startViews() {
+    if (viewsJob.running) return;
+    viewsJob = { running: true, done: 0, total: 0, error: "" };
+    readViews().catch((error) => { viewsJob.error = String((error && error.message) || error); }).finally(() => { viewsJob.running = false; });
+  }
+
+  async function viewsStatus() {
+    const saved = await store.get(VIEWS_KEY, null);
+    const collection = await store.get(COLLECTION_KEY, null);
+    const mine = new Set(collection ? collection.rows.map((r) => collection.titles[r[1]]) : []);
+    const cards = saved ? Object.entries(saved.titles).map(([title, trend]) => ({ title, trend, mine: mine.has(title) })) : [];
+    return { job: viewsJob, day: saved && saved.day, read: cards.length, rising: risingCards(cards) };
+  }
+
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
     startSharedFill(refresh);
@@ -2646,6 +2685,8 @@
         : message.action === "wishlist" ? panelWishlist(Boolean(message.refresh)).then((data) => ({ ok: true, ...data }))
         : message.action === "loadWishPrices" ? loadWishPrices().then((count) => ({ ok: true, count }))
         : message.action === "tagStatus" ? tagStatus().then((data) => ({ ok: true, ...data }))
+        : message.action === "viewsRun" ? Promise.resolve().then(() => { startViews(); return { ok: true }; })
+        : message.action === "viewsStatus" ? viewsStatus().then((data) => ({ ok: true, ...data }))
         : message.action === "tagRun" ? Promise.resolve().then(() => { autoTag(); return { ok: true }; })
         : message.action === "tagApply" ? Promise.resolve().then(() => { applyPending(); return { ok: true }; })
         : message.action === "wishRestore" ? restoreWishlist().then((count) => ({ ok: true, count }))

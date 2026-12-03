@@ -32,6 +32,7 @@ Le jeton de session du site n'est jamais enregistré par l'extension : il est lu
 - **Prix partagés** (actifs par défaut, sauf sur Firefox où il faut cocher la case ; désactivables dans Réglages, Fonctionnalités) : l'extension demande à un serveur commun, géré par le développeur, les historiques de prix des cartes affichées, de ta collection et de tes souhaits, par leur identifiant. Le serveur reçoit donc ces identifiants et ton adresse IP, qui sert à limiter le débit et n'est pas enregistrée. Aucun pseudo ni cookie n'est envoyé. Avec un jeton (donné à quelques participants), l'extension dépose aussi les historiques de prix qu'elle lit. Le serveur garde les prix 30 jours au plus. L'extension y lit aussi les ventes shiny (carte, prix, date, sans vendeur ni acheteur), gardées 180 jours.
 - **Images Wikipédia** : si tu l'actives, le titre des cartes sans image est envoyé à l'API publique de Wikipédia pour récupérer la vignette de l'article, sans cookie.
 - **Étiquettes de thème et « GIF »** : si tu les actives, le titre des cartes de ta collection est envoyé aux API publiques de Wikipédia et de Wikidata (`query.wikidata.org`) pour connaître le sujet de chaque article, et le nom des fichiers GIF à Wikipédia pour savoir s'ils sont animés, sans cookie ni pseudo.
+- **Trafic Wikipédia** : sur ton clic, le titre de tes cartes L, UR, SR et de tes souhaits est envoyé à l'API publique de statistiques de Wikimedia (`wikimedia.org`), sans cookie ni pseudo.
 
 Sur Firefox, chacune de ces options demande ton accord au moment où tu l'actives.
 

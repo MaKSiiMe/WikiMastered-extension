@@ -14,6 +14,7 @@ const WMW = (() => {
   const ITEMS_BATCH = 100; // éléments par requête SPARQL
   const PARENTS_BATCH = 200;
   const SPACING_MS = 1000;
+  const VIEWS_SPACING_MS = 200; // une requête par article : l'API en permet bien plus
   const ENTITY = "http://www.wikidata.org/entity/";
   const CLAIMS = { P31: "p31", P279: "p279", P106: "p106", P171: "p171" };
 
@@ -23,10 +24,10 @@ const WMW = (() => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   let last = 0;
-  async function request(url, init) {
+  async function request(url, init, spacing = SPACING_MS) {
     const host = new URL(url).hostname;
     for (let attempt = 0; ; attempt++) {
-      const wait = last + SPACING_MS - Date.now();
+      const wait = last + spacing - Date.now();
       if (wait > 0) await sleep(wait);
       let response = null;
       try {
@@ -175,5 +176,18 @@ const WMW = (() => {
     return out;
   }
 
-  return { qids, claims, fill, gifFrames };
+  /** Vues par jour d'un article français (API publique de Wikimedia), start et end en « AAAAMMJJ ». [] : aucune donnée. */
+  async function views(title, start, end) {
+    const article = encodeURIComponent(title.replace(/ /g, "_"));
+    try {
+      const data = await request(`https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/fr.wikipedia/all-access/user/${article}/daily/${start}/${end}`,
+        undefined, VIEWS_SPACING_MS);
+      return Array.isArray(data && data.items) ? data.items : [];
+    } catch (error) {
+      if (/HTTP 404/.test(String(error && error.message))) return [];
+      throw error;
+    }
+  }
+
+  return { qids, claims, fill, gifFrames, views };
 })();

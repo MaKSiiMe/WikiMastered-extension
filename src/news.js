@@ -7,6 +7,7 @@
 // (message au content script).
 const WME_NEWS = [
   { version: "1.5.0", items: [
+    { text: "Collection : « Trafic Wikipédia » montre tes cartes et souhaits dont l'article est plus lu que d'habitude." },
     { text: "Filtres : un conseil par carte (garder, échanger, vendre, défausser), avec tes seuils ; rien n'est fait à ta place." },
     { text: "Réglages, Fonctionnalités : alertes (coupées par défaut) quand tu es dépassé, qu'une enchère se termine, ou qu'une carte souhaitée est en vente sous sa cote ; et le temps restant dans le titre de l'onglet." },
   ] },
