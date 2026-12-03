@@ -701,6 +701,46 @@ const WME = (() => {
     return { get: [], give: [], getTotal: 0, giveTotal: 0 };
   }
 
+  /** Jours du bilan (dealSummary().days) regroupés : unit "day" | "week" (lundi) | "month", les plus récents d'abord. */
+  function groupDays(days, unit) {
+    const start = (at) => {
+      const d = new Date(at);
+      d.setHours(0, 0, 0, 0);
+      if (unit === "week") d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+      if (unit === "month") d.setDate(1);
+      return d.getTime();
+    };
+    const out = new Map();
+    for (const day of days) {
+      const at = start(day.at);
+      const row = out.get(at) || out.set(at, { at, bought: 0, spent: 0, sold: 0, earned: 0, unsold: 0 }).get(at);
+      for (const key of ["bought", "spent", "sold", "earned", "unsold"]) row[key] += day[key];
+    }
+    return [...out.values()].sort((a, b) => b.at - a.at);
+  }
+
+  /**
+   * Profit carte par carte d'après le bilan (#32). Une vente est rapprochée du plus ancien achat antérieur de la même
+   * carte dans la même rareté. -> { realized: [{ title, rarity, paid, got, profit, at }] (reventes, les plus récentes
+   * d'abord), total, held: [{ title, rarity, cardId, paid, at }] (achats pas revendus) }.
+   */
+  function dealProfit(book) {
+    const entries = Object.values((book && book.seen) || {}).filter(([, , amount]) => amount > 0).sort((a, b) => a[1] - b[1]);
+    const stock = new Map();
+    const realized = [];
+    for (const [sale, at, amount, title, rarity, cardId] of entries) {
+      const key = `${title}|${rarity}`;
+      const list = stock.get(key) || stock.set(key, []).get(key);
+      if (!sale) list.push({ title, rarity, cardId: cardId || "", paid: amount, at });
+      else if (list.length) {
+        const { paid } = list.shift();
+        realized.push({ title, rarity, paid, got: amount, profit: amount - paid, at });
+      }
+    }
+    return { realized: realized.reverse(), total: realized.reduce((n, r) => n + r.profit, 0),
+      held: [...stock.values()].flat().sort((a, b) => b.at - a.at) };
+  }
+
   function filterCollection(rows, titles, priceInfo, criteria = {}, tagsOf = () => [], isMine = () => undefined, isWished = () => false) {
     const groups = new Map();
     const perCard = new Map();
@@ -1172,7 +1212,7 @@ const WME = (() => {
       const done = list.filter((a) => a.id && a.endAt && (a.final > 0 || (sale && a.status === "settled_unsold")));
       const known = done.some((a) => (book && book.seen && book.seen[a.id]));
       if (list.length >= DEALS_PAGE && !known && done.length) since = Math.max(since, Math.min(...done.map((a) => a.endAt)));
-      for (const a of done) seen[a.id] = [sale, a.endAt, a.status === "settled_unsold" ? 0 : a.final, a.title, a.rarity];
+      for (const a of done) seen[a.id] = [sale, a.endAt, a.status === "settled_unsold" ? 0 : a.final, a.title, a.rarity, a.cardId];
     }
     const ids = Object.keys(seen);
     if (ids.length > DEALS_MAX) {
@@ -1499,7 +1539,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

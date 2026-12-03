@@ -1288,6 +1288,7 @@ async function auctionsView() {
     ...(auctionSide === "buy" ? await buyStatic() : can.now || can.queue ? await sellStatic(can) : [])];
 }
 
+let dealUnit = "day";
 // Bilan des achats et ventes (recordDeals, src/lib.js), sur la période où rien ne manque.
 async function dealsView() {
   const market = await ask("panel", { action: "market", refresh: true });
@@ -1310,9 +1311,30 @@ async function dealsView() {
       h("p", { className: "muted" }, s.since ? `Complet depuis le ${dateTime(s.since)}.` : `Tout ce que le site gardait, depuis le ${dateTime(s.from)}.`),
       table(line("Aujourd'hui", s.today), line("7 jours", s.week), line("Total", s.all)),
       h("p", { className: "muted" }, `${fr(s.all.unsold)} invendue(s)`),
-      h("h4", {}, "Par jour"),
-      table(...s.days.map((d) => line(day(d.at), d))),
+      h("h4", {}, "Par ", h("select", { on: { change: (e) => { dealUnit = e.target.value; draw(true); } } },
+        ...[["day", "jour"], ["week", "semaine"], ["month", "mois"]].map(([v, l]) => h("option", { value: v, selected: dealUnit === v }, l)))),
+      table(...WME.groupDays(s.days, dealUnit).map((d) => line(dealUnit === "month" ? new Date(d.at).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })
+        : `${dealUnit === "week" ? "sem. du " : ""}${day(d.at)}`, d))),
     ],
+    ...(await gainsView(signed)),
+  ];
+}
+
+// Profit carte par carte (#32) : reventes, et achats gardés à la cote.
+async function gainsView(signed) {
+  const g = await ask("panel", { action: "dealGains" });
+  if (!g.ok) return [h("p", { className: "error" }, g.error)];
+  const table = (heads, rows) => h("table", {}, h("tr", {}, ...heads.map((t, i) => h("th", { className: i ? "num" : "" }, t))), ...rows);
+  const cells = (title, rarity, ...values) => h("tr", {}, h("td", {}, `${title} `, rar(rarity)), ...values.map((v) => h("td", { className: "num" }, v)));
+  return [
+    h("h3", {}, "Reventes ", g.realized.length ? signed(g.total) : null, info("Une vente est rapprochée de l'achat précédent de la même " +
+      "carte dans la même rareté, d'après ce bilan. Une carte tirée d'un paquet puis vendue n'y est pas.")),
+    g.realized.length ? table(["Carte", "Achat", "Vente", "Profit"], g.realized.map((r) => cells(r.title, r.rarity, wb(r.paid), wb(r.got), signed(r.profit))))
+      : h("p", { className: "muted" }, "Aucune revente d'une carte achetée pour l'instant."),
+    h("h3", {}, "Achats gardés ", g.open.length ? signed(g.latent) : null, info("Cartes achetées, pas revendues et encore dans ta collection : " +
+      "leur cote moins le prix payé. Les achats notés à partir de la version 1.5.")),
+    g.open.length ? table(["Carte", "Payé", "Cote", "Écart"], g.open.map((r) => cells(r.title, r.rarity, wb(r.paid), r.quote === null ? "?" : wb(r.quote),
+      r.gain === null ? "?" : signed(r.gain)))) : h("p", { className: "muted" }, "Aucun."),
   ];
 }
 

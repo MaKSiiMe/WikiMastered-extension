@@ -621,3 +621,13 @@ test("profil d'intérêt et offre équilibrée", () => {
   assert.deepEqual([offer.get.map((i) => i.id), offer.give.map((i) => i.id), offer.getTotal, offer.giveTotal], [["y"], ["m2", "m1"], 100, 110]);
   assert.deepEqual(WME.balancedOffer([c("x", 1000)], [c("m", 10)]).get, []);
 });
+
+test("bilan : regroupement par semaine, profit des reventes et achats gardés", () => {
+  const day = (d, spent) => ({ at: new Date(2026, 11, d).getTime(), bought: 1, spent, sold: 0, earned: 0, unsold: 0 });
+  assert.deepEqual(WME.groupDays([day(3, 10), day(1, 5), day(9, 1)], "week").map((w) => [new Date(w.at).getDate(), w.spent]), [[7, 1], [30, 15]]);
+  assert.deepEqual(WME.groupDays([day(3, 10), day(1, 5)], "month").map((m) => m.spent), [15]);
+  const book = { seen: { s0: [1, 5, 99, "A", "R"], b1: [0, 10, 40, "A", "R", "a"], s1: [1, 20, 100, "A", "R", "a"],
+    b2: [0, 30, 7, "B", "C", "b"], u: [1, 40, 0, "B", "C", "b"] } };
+  const g = WME.dealProfit(book);
+  assert.deepEqual([g.realized.map((r) => r.profit), g.total, g.held.map((h) => [h.cardId, h.paid])], [[60], 60, [["b", 7]]]);
+});

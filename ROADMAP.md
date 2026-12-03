@@ -65,9 +65,9 @@ Ce que les premiers joueurs demanderont, puis :
 - [x] ~~Plus de 50 cartes par page du site, plus de 100 cartes par échange.~~ Pas faisable : le site sert 50 cartes par page et refuse toute autre valeur comme automatisation ; la limite de 100 cartes est vérifiée par le site à l'envoi de l'offre. Pour voir plus de cartes : l'onglet Filtres.
 
 - [ ] Confort à trier après essai de Toolbox : pastille du thème, favori et étiquettes pendant la révélation, récap dans la marge, son de notification, raccourcis de la popup. [#53](https://github.com/MaKSiiMe/WikiMastered-extension/issues/53)
-- [ ] Prix partagés pour tous : chacun reçoit les prix du serveur sans jeton, adresse préremplie et activation en un clic ; le dépôt reste réservé aux jetons, ajoutés à la main. [#85](https://github.com/MaKSiiMe/WikiMastered-extension/issues/85)
+- [x] Prix partagés pour tous : chacun reçoit les prix du serveur sans jeton, adresse préremplie et activation en un clic ; le dépôt reste réservé aux jetons, ajoutés à la main. [#85](https://github.com/MaKSiiMe/WikiMastered-extension/issues/85)
 - [ ] Guilde : les enchères des cartes souhaitées par la guilde (route du site à relever).
-- [ ] Chrome Web Store (compte développeur payant, 5 $). [#29](https://github.com/MaKSiiMe/WikiMastered-extension/issues/29)
+- [x] Chrome Web Store (compte développeur payant, 5 $). [#29](https://github.com/MaKSiiMe/WikiMastered-extension/issues/29)
 - [ ] Version signée pour Firefox (AMO, gratuit). [#30](https://github.com/MaKSiiMe/WikiMastered-extension/issues/30)
 
 ## v2 : l'investisseur (synchronisée avec le bot)
@@ -75,7 +75,7 @@ Ce que les premiers joueurs demanderont, puis :
 Avec [WikiMastered](https://github.com/MaKSiiMe/WikiMastered) : l'extension affiche, le bot agit. Côté bot : [API pour l'extension : état du bot](https://github.com/MaKSiiMe/WikiMastered/issues/211), [Exposer prix shiny relevés et historique de valeur du compte](https://github.com/MaKSiiMe/WikiMastered/issues/212), [Étiquettes « Doublon » et « Favori »](https://github.com/MaKSiiMe/WikiMastered/issues/214).
 
 - [ ] Onglet « Bot » dans le tableau de bord : positions, ventes, bilan, file, état de l'anti-bot. [#31](https://github.com/MaKSiiMe/WikiMastered-extension/issues/31)
-- [ ] « Stonks » : achats et ventes par jour / semaine / mois, profit réalisé et latent, par carte (bot + `/api/marketplace/mine`). (Toolbox, LeKenT1) [#32](https://github.com/MaKSiiMe/WikiMastered-extension/issues/32)
+- [x] « Stonks » : achats et ventes par jour / semaine / mois, profit réalisé et latent, par carte (bot + `/api/marketplace/mine`). (Toolbox, LeKenT1) [#32](https://github.com/MaKSiiMe/WikiMastered-extension/issues/32)
 - [x] Prix des shiny à partir des ventes réelles (`/api/marketplace/cards/{id}/sales`), séparés des cartes ordinaires : fin de la limite « ✦ ? ». (Toolbox) : l'historique du site ne distingue pas les shiny, seul le bot voit leurs ventes. [#12](https://github.com/MaKSiiMe/WikiMastered-extension/issues/12)
 - [ ] Prix des shiny relevés par le bot ; évolution de la valeur du compte (worker `account_value`). [#33](https://github.com/MaKSiiMe/WikiMastered-extension/issues/33)
 - [x] Trafic Wikipédia de chaque carte, depuis le tracker [MaKSiiMe/Wikimasters](https://github.com/MaKSiiMe/Wikimasters) : repérer les cartes qui montent. (Sephiroth-ctrl : bouton pageviews) [#34](https://github.com/MaKSiiMe/WikiMastered-extension/issues/34)
