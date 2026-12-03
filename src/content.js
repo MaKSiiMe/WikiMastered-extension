@@ -1385,7 +1385,7 @@
   // Ce que Wikidata dit de chaque titre (src/lib.js, themeMatches), indépendant des thèmes cochés : corrections des
   // règles, sinon le classement gardé ; les titres pas encore classés sont lus, 50 à la fois, gardés après chaque lot.
   // -> { titre: { f, t } } (absent : pas encore classé)
-  async function classifyTitles(titles, progress) {
+  async function classifyTitles(titles, progress, failed) {
     const rules = WME_THEMES;
     const saved = await store.get(THEMES_KEY, null);
     const known = saved && saved.version === rules.VERSION && saved.matches ? saved : { version: rules.VERSION, matches: {}, missing: {} };
@@ -1397,18 +1397,23 @@
     progress(0, todo.length);
     for (let i = 0; i < todo.length; i += 50) {
       const chunk = todo.slice(i, i + 50);
-      const items = await WMW.qids(chunk);
-      const found = await WMW.claims(Object.values(items).filter(Boolean));
-      await WMW.fill(tree, Object.values(found));
-      await store.set(PARENTS_KEY, tree.parents);
-      for (const t of chunk) {
-        const c = items[t] && found[items[t]];
-        if (!c) {
-          known.missing[t] = Date.now();
-          continue;
+      try {
+        const items = await WMW.qids(chunk);
+        const found = await WMW.claims(Object.values(items).filter(Boolean));
+        await WMW.fill(tree, Object.values(found), () => store.set(PARENTS_KEY, tree.parents));
+        for (const t of chunk) {
+          const c = items[t] && found[items[t]];
+          if (!c) {
+            known.missing[t] = Date.now();
+            continue;
+          }
+          delete known.missing[t];
+          known.matches[t] = themeMatches(tree.facts(c, targets), rules);
         }
-        delete known.missing[t];
-        known.matches[t] = themeMatches(tree.facts(c, targets), rules);
+      } catch (error) {
+        // Les cartes déjà classées servent ; les autres seront lues au passage suivant.
+        failed(`${String((error && error.message) || error)}. ${todo.length - i} carte(s) pas encore classée(s)`);
+        break;
       }
       await store.set(THEMES_KEY, known);
       progress(i + chunk.length, todo.length);
@@ -1423,12 +1428,16 @@
   }
 
   // Nombre d'images des GIF de la collection, gardé ; un fichier introuvable sera relu au passage suivant.
-  async function knownFrames(groups) {
+  async function knownFrames(groups, failed) {
     const frames = await store.get(FRAMES_KEY, {});
     const todo = [...new Set([...groups.values()].flat().filter((c) => c.image === 2 && c.gif && !Object.hasOwn(frames, c.gif)).map((c) => c.gif))];
     if (todo.length) {
-      for (const [file, n] of Object.entries(await WMW.gifFrames(todo))) if (n !== null) frames[file] = n;
-      await store.set(FRAMES_KEY, frames);
+      try {
+        for (const [file, n] of Object.entries(await WMW.gifFrames(todo))) if (n !== null) frames[file] = n;
+        await store.set(FRAMES_KEY, frames);
+      } catch (error) {
+        failed(`${String((error && error.message) || error)}. GIF pas tous vérifiés`);
+      }
     }
     return frames;
   }
@@ -1445,11 +1454,12 @@
     if (opts.themes.length) {
       job.phase = "Classement des cartes sur Wikidata";
       const titles = new Set([...groups.values()].map((copies) => copies[0].title).filter(Boolean));
-      const matches = await classifyTitles(titles, (done, total) => { job.done = done; job.total = total; job.beat(); });
+      const matches = await classifyTitles(titles, (done, total) => { job.done = done; job.total = total; job.beat(); },
+        (text) => job.warnings.push(text));
       for (const [title, match] of Object.entries(matches)) themes[title] = pickThemes(match, WME_THEMES, opts.themes);
     }
     if (opts.gif) job.phase = "Lecture des GIF sur Wikipédia";
-    const frames = opts.gif ? await knownFrames(groups) : {};
+    const frames = opts.gif ? await knownFrames(groups, (text) => job.warnings.push(text)) : {};
     const plan = tagPlan(groups, themes, { duplicate: opts.duplicate ? TAG_DUPLICATE : "", gif: opts.gif ? TAG_GIF : "", frames,
       removable: WME_THEMES.themes.filter((t) => t.removable && opts.themes.includes(t.name)).map((t) => t.name) });
     const byName = (list) => {
@@ -1540,7 +1550,7 @@
   }
 
   function newTagJob(mode) {
-    const job = { running: true, mode, phase: "Lecture de la collection", done: 0, total: 0, added: 0, removed: 0, created: [], error: "",
+    const job = { running: true, mode, phase: "Lecture de la collection", done: 0, total: 0, added: 0, removed: 0, created: [], warnings: [], error: "",
       preview: null, pending: null, at: Date.now() };
     // Verrou entre onglets pour le passage automatique : seulement pendant une pose.
     job.beat = () => (job.mode === "apply" ? store.set(TAG_RUN_KEY, { at: job.at, running: true, beat: Date.now() }) : Promise.resolve());
@@ -1554,7 +1564,7 @@
       if (job.mode !== "apply") return;
       job.phase = job.error ? "Arrêté" : "Terminé";
       const preview = job.preview ? { create: job.preview.create, tags: job.preview.tags.map((t) => ({ ...t, cards: t.cards.slice(0, 50) })) } : null;
-      store.set(TAG_RUN_KEY, { at: Date.now(), running: false, added: job.added, removed: job.removed, created: job.created, error: job.error, preview });
+      store.set(TAG_RUN_KEY, { at: Date.now(), running: false, added: job.added, removed: job.removed, created: job.created, warnings: job.warnings, error: job.error, preview });
     });
     return job;
   }
