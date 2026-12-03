@@ -1548,7 +1548,7 @@
   }
   function finishTagJob(job, work) {
     work.catch((error) => {
-      job.error = String((error && error.message) || error);
+      job.error = `${job.phase} : ${String((error && error.message) || error)}`;
     }).finally(() => {
       job.running = false;
       if (job.mode !== "apply") return;
@@ -2092,7 +2092,7 @@
     if (base !== null && !(base >= 1)) throw new Error("Prix de départ : au moins 1 WB.");
     if (!DURATIONS.includes(Number(item.minutes))) throw new Error("Durée inconnue.");
     const entry = { key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, cardId, rarity,
-      title: String(item.title || cardId).slice(0, 200), base, minutes: Number(item.minutes) };
+      title: String(item.title || cardId).slice(0, 200), base, minutes: Number(item.minutes), last: item.last === true };
     return updateQueue((q) => {
       if (q.items.length >= 200) throw new Error("Liste pleine (200 cartes).");
       q.items.push(entry);

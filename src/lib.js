@@ -663,7 +663,7 @@ const WME = (() => {
       const { tags, untagged, sellCopy, ...rest } = g;
       const list = [...variants.get(g.id).values()].sort((a, b) => rank(b.rarity) - rank(a.rarity) || Number(a.shiny) - Number(b.shiny));
       out.push({ ...rest, state: info.state, price: info.state === "price" ? info.avg : null, sure: Boolean(info.sure), variants: list,
-        sellCopy: perCard.get(g.id) >= 2 ? sellCopy : null });
+        sellCopy });
     }
     const value = (x) => (x.price === null ? null : x.price);
     if (criteria.sort === "rarity") out.sort((a, b) => rank(b.rarity) - rank(a.rarity) || a.title.localeCompare(b.title));
@@ -1091,7 +1091,7 @@ const WME = (() => {
     { id: "discardPanel", label: "Défausse depuis le panneau",
       detail: "Boutons « Défausser » du dernier paquet (onglet Paquets) et défausse en masse (onglet Collection). Une carte défaussée est perdue." },
     { id: "sellPanel", label: "Mise en vente depuis le panneau",
-      detail: "Bouton « Vendre » (onglets Filtres et Enchères) : met un exemplaire en trop aux enchères sur le marché du site." },
+      detail: "Bouton « Vendre » (onglets Filtres et Enchères) : met une carte (ni favorite ni shiny) aux enchères sur le marché du site." },
     { id: "autoSell", label: "Vente automatique (liste d'attente)",
       detail: "Les cartes de ta liste d'attente (onglet Enchères, Vente) sont mises aux enchères dès qu'un créneau de vente se libère, sans confirmation. Il faut un onglet du site ouvert." },
   ];
@@ -1137,7 +1137,8 @@ const WME = (() => {
    * Prochaine vente de la liste d'attente. items : [{ key, cardId, rarity, base (WB, ou null : la cote au moment de la
    * vente) }], dans l'ordre ; rows : la collection (voir filterCollection) ; selling : mes ventes en cours
    * (myMarketIn) ; max : nombre de ventes que le site permet ; priceInfo comme filterCollection.
-   * Mêmes règles que le bouton « Vendre » : un exemplaire en trop, ni favori ni shiny. Une carte déjà en vente dans
+   * Mêmes règles que le bouton « Vendre » : ni favori ni shiny. Le dernier exemplaire ne part que si l'entrée le dit
+   * (last : ajoutée alors qu'il n'y en avait qu'un, après confirmation). Une carte déjà en vente dans
    * cette rareté attend la fin de la première. Une entrée qui ne peut pas partir est passée, avec sa raison.
    * -> { pick: { key, copy, base } | null, notes: { [key]: raison } }
    */
@@ -1150,7 +1151,7 @@ const WME = (() => {
       const total = mine.reduce((n, r) => n + (Math.max(1, Number(r[3]) || 1)), 0);
       const row = mine.find((r) => r[2] === item.rarity && !r[4] && !r[5]);
       if (onSale.has(`${item.cardId}|${item.rarity}`)) notes[item.key] = "déjà en vente : partira après";
-      else if (total < 2) notes[item.key] = "plus d'exemplaire en trop";
+      else if (total < 2 && !item.last) notes[item.key] = "plus d'exemplaire en trop";
       else if (!row) notes[item.key] = "exemplaire en favori, shiny ou absent";
       else {
         let base = item.base;
