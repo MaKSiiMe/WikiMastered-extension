@@ -1285,7 +1285,7 @@ async function auctionsView() {
   refresh();
   const timer = setInterval(() => (live.isConnected ? refresh() : clearInterval(timer)), 5e3);
   return [seg, h("p", { className: "muted" }, "Tes enchères sur le marché du site", stamp, again), live, queue,
-    ...(auctionSide === "buy" ? await buyStatic() : can.now || can.queue ? await sellStatic(can) : [])];
+    ...(auctionSide === "buy" ? await buyStatic() : [...(can.queue ? [await sellRuleBox()] : []), ...(can.now || can.queue ? await sellStatic(can) : [])])];
 }
 
 let dealUnit = "day";
@@ -1406,6 +1406,75 @@ function sellLive(m) {
       }))
       : h("p", { className: "muted" }, "Aucune vente terminée récemment."),
   ];
+}
+
+// Vente par règle (fonction avancée autoSell) : toutes les cartes sous un prix, mises aux enchères dès qu'un créneau se
+// libère. Aperçu, puis activation confirmée ; la règle est gardée.
+async function sellRuleBox() {
+  const { wmSellRule } = await chrome.storage.local.get("wmSellRule");
+  const rule = { on: false, rarities: ["C", "PC"], maxPrice: 50, minutes: 10, base: null, keepOne: true, neverSold: false, tagged: false, ...(wmSellRule || {}) };
+  const result = h("div", {});
+  const status = h("p", {});
+  const toggle = h("button", { className: "act" });
+  const showState = () => {
+    status.className = rule.on ? "good" : "muted";
+    status.textContent = rule.on ? `Active : les cartes sous ${fr(rule.maxPrice)} WB partent aux enchères (page du site ouverte).` : "Arrêtée.";
+    toggle.textContent = rule.on ? "Arrêter" : "Activer";
+    toggle.hidden = !rule.on && !result.childElementCount;
+  };
+  const save = () => ask("panel", { action: "sellRuleSet", rule });
+  // Un réglage changé arrête la règle : on revoit la liste avant de la relancer.
+  const changed = async () => { rule.on = false; result.replaceChildren(); await save(); showState(); };
+  const check = (key, label) => h("label", {}, h("input", { type: "checkbox", checked: Boolean(rule[key]), on: { change: (e) => { rule[key] = e.target.checked; changed(); } } }), label);
+  const number = (key, placeholder) => h("input", { type: "number", min: 1, step: 1, value: rule[key] ?? "", placeholder, className: "small wide-small",
+    on: { change: (e) => { rule[key] = e.target.value === "" ? null : Math.max(1, Math.round(Number(e.target.value))); changed(); } } });
+  const preview = async () => {
+    fill(result, h("p", { className: "muted" }, "Recherche…"));
+    const reply = await ask("panel", { action: "sellRulePreview", rule });
+    if (!reply.ok) return fill(result, ...error(reply));
+    fill(result,
+      h("p", {}, h("b", {}, `${fr(reply.count)} exemplaire(s) à vendre`), reply.protected ? ` · ${fr(reply.protected)} gardé(s) (favori, étiquette)` : ""),
+      reply.unknown ? h("p", { className: "muted" }, `${fr(reply.unknown)} carte(s) sans prix lu : lecture demandée, elles rejoindront la liste ensuite.`) : null,
+      reply.max ? h("p", { className: "muted" }, `Le site permet ${reply.max} vente(s) à la fois : au plus ≈ ${fr(reply.max * 60 / rule.minutes)} par heure.`) : null,
+      reply.cards.length ? h("details", {}, h("summary", {}, "Voir les cartes"),
+        h("table", {}, ...reply.cards.map((c) => h("tr", {}, h("td", {}, c.title, " ", rar(c.rarity)),
+          h("td", { className: "num" }, c.price === null ? "jamais vendue" : `cote ${wb(c.price)}`), h("td", { className: "num" }, `départ ${wb(c.base)}`))))) : null);
+    showState();
+    return reply;
+  };
+  toggle.addEventListener("click", async () => {
+    if (!rule.on) {
+      if (!rule.rarities.length || !rule.maxPrice) return;
+      const reply = await preview();
+      if (!reply || !await dialog({ title: "Vente automatique par règle", lines: [
+        `${fr(reply.count)} exemplaire(s) partiront aux enchères sans autre confirmation, puis ceux que tu obtiendras ensuite et qui répondent à la règle.`,
+        rule.keepOne ? "Un exemplaire de chaque carte est gardé." : "Attention : tes derniers exemplaires partent aussi.",
+        "Elle tourne jusqu'à « Arrêter », avec un onglet du site ouvert."], ok: "Activer" })) return;
+    }
+    rule.on = !rule.on;
+    const saved = await save();
+    if (!saved.ok) { rule.on = false; fill(result, ...error(saved)); }
+    showState();
+  });
+  const box = h("div", { className: "box" },
+    h("h3", {}, "Vendre par règle", info("Toutes les cartes des raretés choisies dont la cote est sous ton prix partent aux enchères, une par créneau libre. " +
+      "Jamais un favori ni un shiny ; une carte avec une étiquette autre que « Doublon » est gardée, sauf case cochée. Une invendue n'est pas " +
+      "remise en vente avant 24 h. La règle s'arrête si le site demande une vérification (liste d'attente mise en pause).")),
+    h("div", {}, h("span", { className: "muted" }, "Raretés : "), ...RARITY_CODES.map((code) => h("label", { className: "inline" },
+      h("input", { type: "checkbox", checked: rule.rarities.includes(code), on: { change: (e) => {
+        rule.rarities = e.target.checked ? [...rule.rarities, code] : rule.rarities.filter((x) => x !== code);
+        changed();
+      } } }), ` ${code}`))),
+    h("div", {}, "Cote sous ", number("maxPrice", "50"), " WB · durée ",
+      h("select", { on: { change: (e) => { rule.minutes = Number(e.target.value); changed(); } } },
+        ...DURATIONS.map(([m, l]) => h("option", { value: m, selected: m === rule.minutes }, l)))),
+    h("div", {}, "Mise de départ ", number("base", "la cote"), " WB (vide : la cote)"),
+    check("keepOne", " Garder un exemplaire de chaque carte"),
+    check("neverSold", " Aussi les cartes jamais vendues"),
+    check("tagged", " Aussi les cartes étiquetées (toutes étiquettes)"),
+    h("button", { className: "act", on: { click: preview } }, "Voir les cartes"), " ", toggle, status, result);
+  showState();
+  return box;
 }
 
 // Liste d'attente de la vente automatique (src/content.js, sellNext) : lue dans le stockage, modifiée par le content script.
@@ -1613,6 +1682,7 @@ const DATA = [
   { key: "wmShiny", label: "Ventes shiny reçues", clear: true, backup: false },
   { key: "wmAlerts", label: "Alertes : déjà données", clear: true, backup: false },
   { key: "wmViews", label: "Trafic Wikipédia du jour", clear: true, backup: false },
+  { key: "wmSellRule", label: "Règle de vente automatique", clear: false, backup: true },
   { key: "wmAdvice", label: "Seuils du conseil par carte", clear: false, backup: true },
   { key: "wmOwned", label: "Cartes possédées ou non (« ✓ »)", clear: true, backup: false },
   { key: "wmPulls", label: "Récap des paquets", clear: false, backup: true },
