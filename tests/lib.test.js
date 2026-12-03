@@ -587,3 +587,18 @@ test("annonces de souhaits : l'enchère et la date, le reste écarté", () => {
   assert.deepEqual(WME.wishListings([{ created_at: "t1", data: { auction_id: "a-1" } }, { created_at: "t2", data: {} },
     { created_at: "t3", data: { auction_id: "../x" } }, null]), [{ auctionId: "a-1", at: "t1" }]);
 });
+
+test("conseil par carte : garder d'abord, puis selon le prix de l'exemplaire en trop", () => {
+  const row = { rarity: "R", copies: 2, total: 3, best: false, free: true };
+  const price = (avg) => ({ state: "price", avg, sure: true });
+  const say = (r, info) => WME.advise(r, info, { sellMin: 100, discardMax: 2 }).action;
+  assert.equal(say({ ...row, free: false }, price(500)), "keep");
+  assert.equal(say({ ...row, total: 1 }, price(500)), "keep");
+  assert.equal(say({ ...row, copies: 1, best: true }, price(500)), "keep");
+  assert.deepEqual([price(100), price(50), price(2), { state: "never" }, { state: "unknown" }].map((i) => say(row, i)),
+    ["sell", "trade", "discard", "discard", "unknown"]);
+  assert.equal(say({ ...row, rarity: "L" }, { state: "never" }), "trade");
+  const rows = [["u1", "a", "R", 1, 0, 0, 1], ["u2", "a", "R", 1, 0, 0, 1], ["u3", "b", "R", 1, 0, 0, 1]];
+  const found = WME.filterCollection(rows, {}, () => price(500), { adviceRules: {}, advice: "sell" });
+  assert.deepEqual(found.items.map((i) => [i.id, i.advice.action]), [["a", "sell"]]);
+});
