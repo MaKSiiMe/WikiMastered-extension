@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, dealProfit, ruleSales, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, dealProfit, ruleSales, sniperDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -2580,6 +2580,46 @@
     return { count, skipped: wanted.size - ids.length };
   }
 
+  // ------------------------------------------------------------------ Sniper : le marché n'est lu qu'à la demande, une page
+  // de 50 enchères par clic (la route de la page Marché) ; les prix manquants rejoignent la file habituelle. Aucune mise.
+  let sniper = { list: [], page: 0, hasMore: false, query: "", at: 0, loading: false, error: "" };
+
+  async function sniperRead({ sort, rarities, more }) {
+    if (sniper.loading) return;
+    const order = sort === "recent" ? "recent" : "ending_soon";
+    const wanted = (rarities || []).filter((r) => rank(r) >= 0);
+    const query = `limit=50&sort=${order}${wanted.map((r) => `&rarity=${r}`).join("")}`;
+    const next = more && query === sniper.query ? sniper.page + 1 : 1;
+    sniper = { ...sniper, loading: true, error: "", query, list: next === 1 ? [] : sniper.list };
+    try {
+      const response = await siteFetch(`${location.origin}/api/marketplace?page=${next}&${query}`, { credentials: "include" });
+      if (!response.ok) {
+        const body = await response.text().catch(() => "");
+        throw new Error(siteLimit(response.status, body) ? "le site limite les lectures : réessaie dans quelques minutes" : `marché refusé par le site (HTTP ${response.status})`);
+      }
+      const data = await response.json();
+      const found = (data.auctions || []).flatMap((raw) => {
+        const [a] = auctionsIn({ auctions: [raw] });
+        return a && raw.id ? [{ ...a, id: String(raw.id), seller: String(raw.seller_id || ""), bidder: String(raw.current_bidder_id || "") }] : [];
+      });
+      const ids = new Set(sniper.list.map((a) => a.id));
+      sniper = { ...sniper, list: [...sniper.list, ...found.filter((a) => !ids.has(a.id))], page: next, hasMore: Boolean(data.hasMore), at: Date.now() };
+      for (const a of found) if (!a.shiny && cardPriceInfo(a.cardId, a.rarity).state === "unknown") want(a.cardId, "page", a.rarity);
+    } catch (error) {
+      sniper.error = String((error && error.message) || error);
+    } finally {
+      sniper.loading = false;
+    }
+  }
+
+  async function sniperStatus(minPct) {
+    const access = await store.get(SUPABASE_KEY, null);
+    const me = access ? (await session(access.base).catch(() => ({}))).userId || "" : "";
+    const { deals, unknown } = sniperDeals(sniper.list, cardPriceInfo, me, Number(minPct) || 0);
+    return { deals: deals.slice(0, 100), waiting: unknown.length, read: sniper.list.length, hasMore: sniper.hasMore,
+      at: sniper.at, loading: sniper.loading, error: sniper.error };
+  }
+
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
     startSharedFill(refresh);
@@ -2937,6 +2977,8 @@
         : message.action === "wishlist" ? panelWishlist(Boolean(message.refresh)).then((data) => ({ ok: true, ...data }))
         : message.action === "loadWishPrices" ? loadWishPrices().then((count) => ({ ok: true, count }))
         : message.action === "tagStatus" ? tagStatus().then((data) => ({ ok: true, ...data }))
+        : message.action === "sniperRead" ? Promise.resolve().then(() => { sniperRead(message); return { ok: true }; })
+        : message.action === "sniperStatus" ? sniperStatus(message.minPct).then((data) => ({ ok: true, ...data }))
         : message.action === "discardSelected" ? needLab("discardPanel").then(() => discardSelected(message.copies)).then((data) => ({ ok: true, ...data }))
         : message.action === "packInfo" ? packInfo().then((data) => ({ ok: true, ...data }))
         : message.action === "packStar" ? packStar(message.copy, message.on).then(() => ({ ok: true }))

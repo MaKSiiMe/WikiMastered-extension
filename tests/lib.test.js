@@ -658,3 +658,13 @@ test("filtres : mots exclus et favoris", () => {
   assert.deepEqual(found({ fav: "only" }), ["a"]);
   assert.deepEqual(found({ fav: "no" }), ["b", "c"]);
 });
+
+test("sniper : sous la cote, prix fiable, ni shiny ni mes ventes ni enchère finissante", () => {
+  const now = 1e6;
+  const a = (id, over = {}) => ({ id, cardId: id, title: id, rarity: "R", shiny: false, current: 0, base: 50, endAt: now + 60e3, seller: "x", bidder: "", ...over });
+  const price = (id) => (id === "u" ? { state: "unknown" } : { state: "price", avg: 100, sure: id !== "f" });
+  const found = WME.sniperDeals([a("a"), a("b", { base: 20, bidder: "me" }), a("c", { base: 90 }), a("d", { shiny: true }), a("e", { seller: "me" }),
+    a("f"), a("g", { endAt: now + 10e3 }), a("u")], price, "me", 25, now);
+  assert.deepEqual(found.deals.map((d) => [d.id, d.pct, d.leading]), [["b", 80, true], ["a", 50, false]]);
+  assert.deepEqual(found.unknown, ["u"]);
+});
