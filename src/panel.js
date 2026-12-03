@@ -929,9 +929,28 @@ async function filtersView() {
   const sort = h("select", { on: { change: (e) => { c.sort = e.target.value; } } },
     ...[["value-desc", "Valeur décroissante"], ["value-asc", "Valeur croissante"], ["rarity", "Rareté"]].map(([v, l]) => h("option", { value: v, selected: c.sort === v }, l)));
 
+  // Conseil (ma collection) : seuils gardés, aucune action.
+  const { wmAdvice } = await chrome.storage.local.get("wmAdvice");
+  const advice = { show: false, only: "", sellMin: 100, discardMax: 2, ...(wmAdvice || {}) };
+  const saveAdvice = () => chrome.storage.local.set({ wmAdvice: advice });
+  const ADVICE = { keep: "Garder", sell: "Vendre", trade: "Échanger", discard: "Défausser", unknown: "?" };
+  const threshold = (key) => h("input", { type: "number", min: 0, step: 1, value: advice[key], className: "small wide-small",
+    on: { change: (e) => { advice[key] = Math.max(0, Math.round(Number(e.target.value) || 0)); saveAdvice(); } } });
+  const adviceRules = h("div", { hidden: !advice.show },
+    h("label", {}, "Montrer ", h("select", { on: { change: (e) => { advice.only = e.target.value; saveAdvice(); } } },
+      ...[["", "tous les conseils"], ["sell", "à vendre"], ["trade", "à échanger"], ["discard", "à défausser"], ["keep", "à garder"]]
+        .map(([v, l]) => h("option", { value: v, selected: advice.only === v }, l)))),
+    h("div", {}, "Vendre à partir de ", threshold("sellMin"), " WB · défausser jusqu'à ", threshold("discardMax"), " WB"));
+  const adviceBox = h("div", {},
+    h("label", {}, h("input", { type: "checkbox", checked: advice.show, on: { change: (e) => { advice.show = e.target.checked; adviceRules.hidden = !advice.show; saveAdvice(); } } }),
+      " Conseiller : garder, échanger, vendre ou défausser", info("Sur ta collection. Favoris, shiny, dernier exemplaire et ta plus haute rareté " +
+        "d'une carte : garder. Les autres selon leur prix et tes deux seuils. Un conseil seulement : rien n'est fait à ta place.")),
+    adviceRules);
+
   const run = async () => {
     fill(results, h("p", { className: "muted" }, "Recherche…"));
-    const reply = await ask("panel", { action: "filter", criteria: c });
+    const advised = advice.show && c.source === "me";
+    const reply = await ask("panel", { action: "filter", criteria: { ...c, ...(advised ? { adviceRules: advice, advice: advice.only } : {}) } });
     if (!reply.ok) return fill(results, ...error(reply));
     const label = (i) => (i.state === "price" ? `${i.sure ? "" : "≈ "}${wb(i.price)}` : i.state === "never" ? "jamais vendue" : i.shiny ? "✦ ?" : "?");
     // Tous les exemplaires de la carte (doublons) : « L · UR ×2 · SR✦ », 🔒 pour les favoris (verrouillés par le site).
@@ -946,14 +965,15 @@ async function filtersView() {
           (canSell ? "\n« Vendre » : un exemplaire de cette rareté qui n'est ni favori ni shiny." : "") +
           (reply.unsure ? "\n« favori ? » : le site ne dit pas si son exemplaire est un favori ; « Lire sa collection » le vérifie." : "") +
           (reply.items.some((i) => i.copies === null) ? "\n« — » : nombre d'exemplaires inconnu sans lire sa collection." : ""))),
-      h("table", {}, h("tr", {}, h("th", {}, "Carte"), h("th", {}, "Rareté"), h("th", { className: "num" }, "Ex."), h("th", { className: "num" }, "Prix"), mine ? h("th", {}) : null),
+      h("table", {}, h("tr", {}, h("th", {}, "Carte"), h("th", {}, "Rareté"), h("th", { className: "num" }, "Ex."), h("th", { className: "num" }, "Prix"), advised ? h("th", {}, "Conseil") : null, mine ? h("th", {}) : null),
         ...reply.items.map((i) => {
           const cell = h("td", {});
           const row = h("tr", {},
             h("td", {}, i.title, i.variants.length > 1 || i.copies > 1 ? h("div", { className: "muted" }, variants(i)) : null),
             h("td", {}, rar(i.rarity, i.shiny), i.starred ? " 🔒" : "", i.unsure ? h("span", { className: "muted", title: "Le site ne dit pas si c'est un favori" }, " favori ?") : ""),
-            h("td", { className: "num" }, i.copies === null ? "—" : fr(i.copies)), h("td", { className: "num" }, label(i)), mine ? cell : null);
-          if (canSell && i.sellCopy) cell.append(h("button", { className: "act small", title: "Mettre un exemplaire en vente", on: { click: () => sellForm(i, row, cell, 5, can) } }, "Vendre"));
+            h("td", { className: "num" }, i.copies === null ? "—" : fr(i.copies)), h("td", { className: "num" }, label(i)),
+            i.advice ? h("td", { title: i.advice.why }, ADVICE[i.advice.action], h("div", { className: "muted" }, i.advice.why)) : null, mine ? cell : null);
+          if (canSell && i.sellCopy) cell.append(h("button", { className: "act small", title: "Mettre un exemplaire en vente", on: { click: () => sellForm(i, row, cell, advised ? 6 : 5, can) } }, "Vendre"));
           return row;
         })));
   };
@@ -966,6 +986,7 @@ async function filtersView() {
     text,
     h("div", {}, price, range),
     tagBox,
+    adviceBox,
     h("label", {}, "Trier par ", sort),
     h("label", {}, "Afficher ", h("select", { on: { change: (e) => { c.limit = Number(e.target.value); } } },
       ...[[50, "50 cartes"], [100, "100 cartes"], [300, "300 cartes"], [1000, "1 000 cartes"], [0, "toutes les cartes"]]
@@ -1491,6 +1512,7 @@ const DATA = [
   { key: "wmCollection", label: "Collection (relue toutes les 12 h)", clear: true, backup: false },
   { key: "wmShiny", label: "Ventes shiny reçues", clear: true, backup: false },
   { key: "wmAlerts", label: "Alertes : déjà données", clear: true, backup: false },
+  { key: "wmAdvice", label: "Seuils du conseil par carte", clear: false, backup: true },
   { key: "wmOwned", label: "Cartes possédées ou non (« ✓ »)", clear: true, backup: false },
   { key: "wmPulls", label: "Récap des paquets", clear: false, backup: true },
   { key: "wmPullBaseline", label: "Compteurs repris de « Prix moyen collection »", clear: false, backup: true },

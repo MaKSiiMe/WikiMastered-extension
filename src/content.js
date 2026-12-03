@@ -1648,7 +1648,7 @@
       if (criteria.wished && !(friend && needsCollection)) return wishedAtFriend(criteria);
       if (!friend) throw new Error(`Collection de ${criteria.source} pas encore lue : clique sur « Lire sa collection ».`);
       if (friend.tagsMissing && ((criteria.tags || []).length || criteria.untagged)) throw new Error(`Le site n'a pas donné les étiquettes de ${friend.pseudo}.`);
-      const result = filterCollection(friend.rows, friend.titles, cardPriceInfo, criteria, (copy) => friend.tags[copy] || [],
+      const result = filterCollection(friend.rows, friend.titles, cardPriceInfo, { ...criteria, advice: "", adviceRules: null }, (copy) => friend.tags[copy] || [],
         (id) => (id in friend.mine ? friend.mine[id] : owned.get(id)), isWished);
       for (const item of result.items) delete item.sellCopy; // pas mes cartes
       return { ...result, source: `${friend.pseudo} (lue il y a ${ago(Date.now() - friend.at)}, raretés ${friend.rarities.join(", ")})` };
@@ -1677,7 +1677,7 @@
       for (const rarity of view.rarities.length ? view.rarities : ["?"]) rows.push([`${id}|${rarity}`, id, rarity, 1, view.status === "locked" ? 1 : 0, 0, 1]);
     }
     const priceInfo = (id, rarity) => (rarity === "?" ? { state: "unknown" } : cardPriceInfo(id, rarity));
-    const result = filterCollection(rows, titles, priceInfo, { ...criteria, wished: false }, () => [], (id) => owned.get(id));
+    const result = filterCollection(rows, titles, priceInfo, { ...criteria, wished: false, advice: "", adviceRules: null }, () => [], (id) => owned.get(id));
     for (const item of result.items) {
       delete item.sellCopy;
       item.copies = null; // le catalogue ne dit pas combien

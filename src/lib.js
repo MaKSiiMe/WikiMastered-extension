@@ -618,6 +618,28 @@ const WME = (() => {
    * plus rare au plus commun) ; sellCopy : un exemplaire de cette ligne qu'on peut mettre en vente (ni favori ni
    * shiny), seulement quand la carte a au moins deux exemplaires, ou null.
    */
+  /**
+   * Conseil pour une ligne de ma collection (#37), à titre indicatif : aucune action. row : { copies (de la carte dans
+   * cette rareté), total (toutes raretés), best (c'est la plus haute rareté possédée), free (un exemplaire ni favori ni
+   * shiny) }, info : { state, avg, sure }, rules : { sellMin, discardMax } (WB). -> { action: "keep" | "sell" |
+   * "trade" | "discard" | "unknown", why }.
+   */
+  function advise(row, info, rules = {}) {
+    const sellMin = Number.isFinite(Number(rules.sellMin)) ? Number(rules.sellMin) : 100;
+    const discardMax = Number.isFinite(Number(rules.discardMax)) ? Number(rules.discardMax) : 2;
+    const say = (action, why) => ({ action, why });
+    if (!row.free) return say("keep", "favori ou shiny");
+    if (row.total < 2) return say("keep", "seul exemplaire");
+    if (row.best && row.copies < 2) return say("keep", "ta plus haute rareté");
+    if (info.state === "unknown") return say("unknown", "prix pas encore lu");
+    if (info.state === "never") {
+      return ["C", "PC", "R"].includes(row.rarity) ? say("discard", "en trop, jamais vendue") : say("trade", "en trop, jamais vendue");
+    }
+    if (info.avg >= sellMin) return say("sell", `en trop, ${info.sure ? "" : "≈ "}${wb(info.avg)} WB`);
+    if (info.avg <= discardMax) return say("discard", `en trop, ${wb(info.avg)} WB`);
+    return say("trade", "en trop, trop peu chère pour la vendre");
+  }
+
   function filterCollection(rows, titles, priceInfo, criteria = {}, tagsOf = () => [], isMine = () => undefined, isWished = () => false) {
     const groups = new Map();
     const perCard = new Map();
@@ -662,8 +684,12 @@ const WME = (() => {
       if (criteria.price === "range" && !(info.state === "price" && info.avg >= Math.min(min, max) && info.avg <= Math.max(min, max))) continue;
       const { tags, untagged, sellCopy, ...rest } = g;
       const list = [...variants.get(g.id).values()].sort((a, b) => rank(b.rarity) - rank(a.rarity) || Number(a.shiny) - Number(b.shiny));
+      // Conseil : criteria.adviceRules (ma collection seulement) ; criteria.advice ne garde que ce conseil.
+      const advice = criteria.adviceRules ? advise({ rarity: g.rarity, copies: g.copies, total: perCard.get(g.id), best: list[0].rarity === g.rarity,
+        free: Boolean(sellCopy) }, priceInfo(g.id, g.rarity) || { state: "unknown" }, criteria.adviceRules) : null;
+      if (criteria.advice && (!advice || advice.action !== criteria.advice)) continue;
       out.push({ ...rest, state: info.state, price: info.state === "price" ? info.avg : null, sure: Boolean(info.sure), variants: list,
-        sellCopy });
+        sellCopy, ...(advice ? { advice } : {}) });
     }
     const value = (x) => (x.price === null ? null : x.price);
     if (criteria.sort === "rarity") out.sort((a, b) => rank(b.rarity) - rank(a.rarity) || a.title.localeCompare(b.title));
@@ -1412,7 +1438,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;
