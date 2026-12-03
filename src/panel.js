@@ -84,16 +84,21 @@ const time = (at) => new Date(at).toLocaleTimeString("fr-FR", { hour: "2-digit",
 const dateTime = (at) => new Date(at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
 
 // L'onglet du site à interroger : l'onglet actif s'il est sur le site, sinon le premier onglet du site.
-async function siteTab() {
+// Les étiquettes se font dans la mémoire d'un onglet (aperçu, puis pose) : toujours le même tant qu'il est ouvert.
+let tagTab = null;
+
+async function siteTab(prefer) {
   const tabs = await chrome.tabs.query({ url: ["https://www.wiki-masters.com/*", "https://wiki-masters.com/*"] });
   const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-  return tabs.find((t) => active && t.id === active.id) || tabs[0] || null;
+  return tabs.find((t) => t.id === prefer) || tabs.find((t) => active && t.id === active.id) || tabs[0] || null;
 }
 
 // Message au content script : { type, … } -> sa réponse, ou { ok: false, error }.
 async function ask(type, extra) {
-  const tab = await siteTab();
+  const action = String((extra && extra.action) || "");
+  const tab = await siteTab(/^tag(Run|Apply|Status)$/.test(action) ? tagTab : null);
   if (!tab) return { ok: false, error: "Ouvre une page de wiki-masters.com : le panneau passe par elle." };
+  if (action === "tagRun") tagTab = tab.id;
   try {
     return (await chrome.tabs.sendMessage(tab.id, { type, ...extra })) || { ok: false, error: "Pas de réponse : recharge la page du site." };
   } catch (_) {
@@ -523,6 +528,8 @@ async function autoTagBox() {
     return tagsBox;
   }
   const first = await ask("panel", { action: "tagStatus" });
+  // Page pas prête : rien n'est gardé, le prochain dessin réessaie (sinon la boîte resterait sans aucun thème).
+  if (!first.ok) return h("div", { className: "box" }, h("h3", {}, "Étiquettes automatiques"), h("p", { className: "error" }, first.error));
   const o = { themes: [], duplicate: false, gif: false, auto: false, ...((first.ok && first.options) || {}) };
   const themes = (first.ok && first.themes) || [];
   const status = h("p", { className: "muted" });
@@ -624,7 +631,8 @@ async function autoTagBox() {
     try {
       for (;;) {
         const r = await ask("panel", { action: "tagStatus" });
-        if (!r.ok || !document.body.contains(status)) return;
+        if (!document.body.contains(status)) return;
+        if (!r.ok) { status.textContent = r.error; return; }
         show(r);
         if (!(r.job && r.job.running)) return;
         await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -771,19 +779,22 @@ const RARITY_CODES = ["L", "UR", "SR", "R", "PC", "C"];
 const DURATIONS = [[10, "10 min"], [30, "30 min"], [60, "1 h"], [180, "3 h"], [360, "6 h"], [720, "12 h"]];
 let lastCriteria = { sort: "value-desc", price: "all", rarities: [], source: "me", tags: [], friendRarities: ["L"], limit: 300 };
 
-// Mise en vente d'un exemplaire en trop (ma collection) : prix de départ (la cote par défaut) et durée, puis confirmation.
+// Mise en vente d'un exemplaire (ma collection) : prix de départ (la cote par défaut) et durée, puis confirmation.
 // Le formulaire s'ouvre sous la ligne de la carte ; un second clic le referme.
 function sellForm(item, row, cell, span, can) {
   if (row.nextElementSibling && row.nextElementSibling.classList.contains("sell")) return row.nextElementSibling.remove();
   const amount = h("input", { type: "number", min: 1, step: 1, value: item.price ? Math.round(item.price) : "", className: "small wide-small" });
   const minutes = h("select", {}, ...DURATIONS.map(([m, l]) => h("option", { value: m, selected: m === 60 }, l)));
   const status = h("span", { className: "muted" });
+  // Seul exemplaire de la carte, toutes raretés : à confirmer avant de la mettre en vente ou dans la file.
+  const last = item.variants.reduce((n, v) => n + v.copies, 0) < 2;
+  const lastLine = "C'est ton seul exemplaire : si elle se vend, tu n'auras plus la carte.";
   const go = h("button", { className: "act small", on: { click: async () => {
     const base = Math.round(Number(amount.value));
     if (!(base >= 1)) { status.textContent = " prix de départ ?"; return; }
     const label = DURATIONS.find(([m]) => m === Number(minutes.value))[1];
     if (!await dialog({ title: "Mettre en vente", lines: [`Un exemplaire de « ${item.title} » (${item.rarity}), mise de départ ${fr(base)} WB, pendant ${label}.`,
-      "L'enchère part sur le marché du site, comme avec son bouton « Mettre aux enchères »."], ok: "Mettre en vente" })) return;
+      "L'enchère part sur le marché du site, comme avec son bouton « Mettre aux enchères ».", ...(last ? [lastLine] : [])], ok: "Mettre en vente" })) return;
     go.disabled = true;
     status.textContent = " envoi…";
     const reply = await ask("panel", { action: "sell", copy: item.sellCopy, base, minutes: Number(minutes.value) });
@@ -793,8 +804,9 @@ function sellForm(item, row, cell, span, can) {
   } } }, "Mettre en vente");
   // Liste d'attente (autoSell) : sans prix, la cote au moment de la vente.
   const later = h("button", { className: "act small", on: { click: async () => {
+    if (last && !await dialog({ title: "Ajouter à la file", lines: [`« ${item.title} » (${item.rarity}) partira aux enchères sans autre confirmation.`, lastLine], ok: "Ajouter" })) return;
     const reply = await ask("panel", { action: "sellQueueAdd",
-      item: { cardId: item.id, rarity: item.rarity, title: item.title, base: amount.value, minutes: Number(minutes.value) } });
+      item: { cardId: item.id, rarity: item.rarity, title: item.title, base: amount.value, minutes: Number(minutes.value), last } });
     status.textContent = reply.ok ? ` ajoutée à la liste d'attente (${reply.count}).` : ` ${reply.error}`;
   } } }, "Ajouter à la file");
   row.after(h("tr", { className: "sell" }, h("td", { colSpan: span }, "Mise de départ ", amount, " WB · durée ", minutes, " ",
@@ -927,7 +939,7 @@ async function filtersView() {
       reply.source && h("p", { className: "muted" }, `Collection de ${reply.source}`),
       h("p", {}, `${fr(reply.count)} carte(s)${reply.count > reply.items.length ? ` (les ${fr(reply.items.length)} premières : menu « Afficher » pour plus)` : ""}`,
         info("« ? » : prix pas encore lu (onglet Collection pour lire les prix manquants). 🔒 : favori, que le site ne laisse ni vendre ni échanger." +
-          (canSell ? "\n« Vendre » : pour une carte en plusieurs exemplaires, un exemplaire de cette rareté qui n'est ni favori ni shiny." : "") +
+          (canSell ? "\n« Vendre » : un exemplaire de cette rareté qui n'est ni favori ni shiny." : "") +
           (reply.unsure ? "\n« favori ? » : le site ne dit pas si son exemplaire est un favori ; « Lire sa collection » le vérifie." : "") +
           (reply.items.some((i) => i.copies === null) ? "\n« — » : nombre d'exemplaires inconnu sans lire sa collection." : ""))),
       h("table", {}, h("tr", {}, h("th", {}, "Carte"), h("th", {}, "Rareté"), h("th", { className: "num" }, "Ex."), h("th", { className: "num" }, "Prix"), mine ? h("th", {}) : null),
@@ -1279,7 +1291,7 @@ async function sellQueueBox(refresh) {
   const duration = (m) => (DURATIONS.find(([d]) => d === m) || [0, `${m} min`])[1];
   return h("div", { className: "box" },
     h("h3", {}, `Liste d'attente (${items.length})`, info("Dès qu'un créneau de vente est libre, la première carte possible de la liste part aux enchères, " +
-      "sans confirmation. Il faut un onglet du site ouvert.\nToujours un exemplaire en trop, jamais un favori ni un shiny. Une invendue n'est pas remise " +
+      "sans confirmation. Il faut un onglet du site ouvert.\nJamais un favori ni un shiny ; ton dernier exemplaire seulement si tu l'as confirmé en l'ajoutant. Une invendue n'est pas remise " +
       "dans la liste.\nAjouter : bouton « Vendre » d'une carte, puis « Ajouter à la file ».")),
     q.paused ? h("p", { className: "warn" }, `En pause : ${q.paused}`) : null,
     items.length ? h("table", {}, h("tr", {}, h("th", {}, "Carte"), h("th", { className: "num" }, "Mise"), h("th", { className: "num" }, "Durée"), h("th", {})),
@@ -1301,7 +1313,7 @@ async function sellStatic(can) {
     "site.\nPrix de départ proposé : la cote de la carte dans sa rareté."))];
   if (!reply.ok) return [...head, h("p", { className: "error" }, reply.error)];
   const items = reply.items.filter((i) => i.sellCopy).slice(0, 25);
-  if (!items.length) return [...head, h("p", { className: "muted" }, "Aucun doublon à vendre.")];
+  if (!items.length) return [...head, h("p", { className: "muted" }, "Aucun doublon à vendre. Les autres cartes : onglet Filtres.")];
   return [...head, h("table", {}, h("tr", {}, h("th", {}, "Carte"), h("th", { className: "num" }, "Ex."), h("th", { className: "num" }, "Cote"), h("th", {})),
     ...items.map((i) => {
       const cell = h("td", {});
@@ -1310,7 +1322,7 @@ async function sellStatic(can) {
       cell.append(h("button", { className: "act small", on: { click: () => sellForm(i, row, cell, 4, can) } }, "Vendre"));
       return row;
     })),
-  reply.count > items.length ? h("p", { className: "muted" }, "Les autres : onglet Filtres, case Doublons.") : null];
+  h("p", { className: "muted" }, "Les autres cartes, même en un seul exemplaire : onglet Filtres.")];
 }
 
 // ------------------------------------------------------------------ Réglages (construits une fois : pas de

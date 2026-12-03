@@ -340,7 +340,7 @@ test("filtres : raretés de tous les exemplaires d'une carte, exemplaire à vend
   assert.equal(items.find((i) => i.id === "c").sellCopy, null); // deux favoris
   assert.equal(items.find((i) => i.id === "c").starred, 2);
   assert.ok(!items.some((i) => i.id === "b")); // un seul exemplaire : pas un doublon
-  assert.equal(WME.filterCollection(rows, {}, () => ({ state: "unknown" }), {}).items.find((i) => i.id === "b").sellCopy, null);
+  assert.ok(WME.filterCollection(rows, {}, () => ({ state: "unknown" }), {}).items.find((i) => i.id === "b").sellCopy); // seul exemplaire
 });
 
 test("collection d'un autre joueur lue dans la réponse de son profil", () => {
@@ -493,6 +493,8 @@ test("vente automatique : un exemplaire en trop, ni favori ni shiny, quand un cr
   const plan = WME.sellPlan(items, rows, [], 3, sure);
   assert.deepEqual(plan.pick, { key: "2", copy: "c2", base: 42 });
   assert.equal(plan.notes["1"], "plus d'exemplaire en trop");
+  // dernier exemplaire confirmé à l'ajout : il part
+  assert.equal(WME.sellPlan([{ ...items[0], last: true }], rows, [], 3, sure).pick.base, 10);
   // plus de créneau, ou nombre de créneaux inconnu : rien
   assert.equal(WME.sellPlan(items, rows, [{ cardId: "x", rarity: "C" }], 1, sure).pick, null);
   assert.equal(WME.sellPlan(items, rows, [], null, sure).pick, null);
