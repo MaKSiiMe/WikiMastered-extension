@@ -741,6 +741,28 @@ const WME = (() => {
       held: [...stock.values()].flat().sort((a, b) => b.at - a.at) };
   }
 
+  /**
+   * Sniper : enchères lues sur le marché ([auctionsIn() + { id, seller, bidder }]) dont la mise minimum est sous la cote
+   * d'au moins minPct %, la plus forte remise d'abord. Prix fiables seulement, jamais un shiny, ni mes ventes, ni une
+   * enchère finie dans moins de 30 s. priceInfo(carte, rareté) -> { state, avg, sure }.
+   * -> { deals: [{ id, cardId, title, rarity, bid, price, pct, endAt, leading }], unknown: [cartes sans prix lu] }
+   */
+  function sniperDeals(list, priceInfo, me = "", minPct = 0, now = Date.now()) {
+    const deals = [];
+    const unknown = new Set();
+    for (const a of list) {
+      if (a.shiny || (me && a.seller === me) || !(a.endAt - now > 30e3)) continue;
+      const info = priceInfo(a.cardId, a.rarity) || { state: "unknown" };
+      if (info.state === "unknown") { unknown.add(a.cardId); continue; }
+      const bid = minBid(a);
+      if (info.state !== "price" || !info.sure || !(bid > 0) || bid >= info.avg) continue;
+      const pct = Math.round((1 - bid / info.avg) * 100);
+      if (pct >= minPct) deals.push({ id: a.id, cardId: a.cardId, title: a.title, rarity: a.rarity, bid, price: info.avg, pct, endAt: a.endAt,
+        leading: Boolean(me) && a.bidder === me });
+    }
+    return { deals: deals.sort((a, b) => b.pct - a.pct), unknown: [...unknown] };
+  }
+
   function filterCollection(rows, titles, priceInfo, criteria = {}, tagsOf = () => [], isMine = () => undefined, isWished = () => false) {
     const groups = new Map();
     const perCard = new Map();
@@ -1579,7 +1601,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { sniperDeals, ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

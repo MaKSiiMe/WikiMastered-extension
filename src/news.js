@@ -7,6 +7,7 @@
 // (message au content script).
 const WME_NEWS = [
   { version: "1.5.0", items: [
+    { text: "Enchères, Sniper : les enchères du marché sous la cote, avec la remise et le temps restant." },
     { text: "Filtres : « -mot » pour exclure, favoris compris, exclus ou seuls, et des cases à cocher pour mettre en file de vente ou défausser en lot." },
     { text: "Paquets : sur le dernier paquet, vendre, mettre en favori et étiqueter chaque carte ; en fonction avancée, « Ouvrir le prochain »." },
     { text: "Collection : lire les prix manquants des raretés de ton choix, C, PC et R comprises." },

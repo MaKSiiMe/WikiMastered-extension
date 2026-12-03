@@ -1409,11 +1409,52 @@ const gapCell = (price, a, seller) => {
 };
 const cardCell = (a) => h("td", {}, a.title, " ", rar(a.rarity, a.shiny));
 
+// Sniper : les enchères sous la cote, lues à la demande ; « Voir » ouvre l'enchère, la mise se fait sur le site.
+const sniperChoice = { sort: "ending_soon", rarities: [], minPct: 25 };
+async function sniperView() {
+  const list = h("div", {});
+  const status = h("p", { className: "muted" });
+  const more = h("button", { className: "act small", hidden: true, on: { click: () => read(true) } }, "Charger la suite");
+  const refresh = async () => {
+    const r = await ask("panel", { action: "sniperStatus", minPct: sniperChoice.minPct });
+    if (!r.ok) { status.textContent = r.error; return; }
+    status.textContent = r.error || (r.loading ? "Lecture du marché…" : r.at ? `${fr(r.read)} enchère(s) lue(s) à ${time(r.at)}` +
+      (r.waiting ? `, ${fr(r.waiting)} prix en cours de lecture` : "") + "." : "Clique sur « Lire le marché ».");
+    more.hidden = !r.hasMore;
+    fill(list, r.deals.length ? h("table", {},
+      h("tr", {}, h("th", {}, "Carte"), h("th", { className: "num" }, "Mise min."), h("th", { className: "num" }, "Cote"), h("th", { className: "num" }, "Remise"), h("th", { className: "num" }, "Fin")),
+      ...r.deals.map((d) => h("tr", { title: "Ouvrir cette enchère", className: "link", on: { click: () => goTo(`/marketplace/${encodeURIComponent(d.id)}`) } },
+        h("td", {}, d.title, " ", rar(d.rarity), d.leading ? h("span", { className: "tag-lead" }, " en tête") : null),
+        h("td", { className: "num" }, wb(d.bid)), h("td", { className: "num" }, wb(d.price)),
+        h("td", { className: "num good" }, `−${d.pct} %`), h("td", { className: "num" }, leftText(d.endAt)))))
+      : r.at && !r.loading ? h("p", { className: "muted" }, "Rien sous la cote avec cette remise pour l'instant.") : null);
+  };
+  const read = async (next) => {
+    const r = await ask("panel", { action: "sniperRead", sort: sniperChoice.sort, rarities: sniperChoice.rarities, more: next });
+    if (!r.ok) status.textContent = r.error;
+    refresh();
+  };
+  const timer = setInterval(() => (list.isConnected ? refresh() : clearInterval(timer)), 3e3);
+  refresh();
+  return [
+    h("p", { className: "muted" }, "Enchères sous la cote", info("Une page de 50 enchères à chaque clic. Les prix manquants sont lus au fil des " +
+      "secondes, dans le quota habituel : les bonnes affaires s'ajoutent à mesure. Prix fiables seulement, jamais un shiny. L'extension ne mise pas.")),
+    h("div", {}, ...RARITY_CODES.map((code) => h("label", { className: "inline" }, h("input", { type: "checkbox", checked: sniperChoice.rarities.includes(code),
+      on: { change: (e) => { sniperChoice.rarities = e.target.checked ? [...sniperChoice.rarities, code] : sniperChoice.rarities.filter((x) => x !== code); } } }), " ", code))),
+    h("label", {}, "Ordre ", h("select", { on: { change: (e) => { sniperChoice.sort = e.target.value; } } },
+      ...[["ending_soon", "Fin proche"], ["recent", "Plus récentes"]].map(([v, l]) => h("option", { value: v, selected: sniperChoice.sort === v }, l)))),
+    h("label", {}, "Remise d'au moins ", h("select", { on: { change: (e) => { sniperChoice.minPct = Number(e.target.value); refresh(); } } },
+      ...[[0, "toutes"], [10, "10 %"], [25, "25 %"], [50, "50 %"]].map(([v, l]) => h("option", { value: v, selected: sniperChoice.minPct === v }, l)))),
+    h("button", { className: "act primary", on: { click: () => read(false) } }, "Lire le marché"), " ", more, status, list,
+  ];
+}
+
 async function auctionsView() {
-  const seg = h("div", { className: "seg", role: "tablist" }, ...[["buy", "Achat"], ["sell", "Vente"], ["deals", "Bilan"]].map(([key, label]) =>
+  const seg = h("div", { className: "seg", role: "tablist" }, ...[["buy", "Achat"], ["sell", "Vente"], ["sniper", "Sniper"], ["deals", "Bilan"]].map(([key, label]) =>
     h("button", { className: auctionSide === key ? "on" : "", role: "tab", ariaSelected: String(auctionSide === key),
       on: { click: () => { auctionSide = key; draw(true); } } }, label)));
   if (auctionSide === "deals") return [seg, ...(await dealsView())];
+  if (auctionSide === "sniper") return [seg, ...(await sniperView())];
   const live = h("div", {}, h("p", { className: "muted" }, "Lecture de tes enchères…"));
   const can = { now: await labActive("sellPanel"), queue: await labActive("autoSell") };
   const queue = h("div", {});
