@@ -763,8 +763,11 @@ const WME = (() => {
       if (!tags.length) g.untagged = true;
       for (const t of tags) g.tags.add(String(t));
     }
-    const words = String(criteria.text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/\s+/).filter(Boolean);
     const plain = (s) => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    // « mot » : exigé ; « -mot » : exclu.
+    const typed = plain(criteria.text || "").split(/\s+/).filter(Boolean);
+    const words = typed.filter((w) => !w.startsWith("-"));
+    const banned = typed.filter((w) => w.startsWith("-") && w.length > 1).map((w) => w.slice(1));
     const rarities = new Set(criteria.rarities || []);
     const wantedTags = (Array.isArray(criteria.tags) ? criteria.tags : []).map(String);
     const min = Number.isFinite(Number(criteria.min)) && criteria.min !== "" ? Number(criteria.min) : -Infinity;
@@ -776,6 +779,10 @@ const WME = (() => {
       if (criteria.gif && g.image !== 2) continue;
       if (rarities.size && !rarities.has(g.rarity)) continue;
       if (words.length && !words.every((w) => plain(g.title).includes(w))) continue;
+      if (banned.some((w) => plain(g.title).includes(w))) continue;
+      // fav : "only" (au moins un exemplaire en favori) ou "no" (au moins un qui ne l'est pas).
+      if (criteria.fav === "only" && !g.starred) continue;
+      if (criteria.fav === "no" && g.starred >= g.copies) continue;
       if (wantedTags.some((t) => !g.tags.has(t))) continue;
       if (criteria.untagged && g.tags.size) continue;
       if (criteria.notMine && isMine(g.id) !== false) continue;

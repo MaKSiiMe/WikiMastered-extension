@@ -648,3 +648,13 @@ test("vente par règle : sous le prix, un exemplaire gardé, ni favori ni shiny,
   // trois exemplaires empilés sur une ligne : un seul part à la fois
   assert.deepEqual(WME.ruleSales([["s", "a", "C", 3, 0, 0, 1]], {}, rule, [], price).list.map((p) => p.copy), ["s"]);
 });
+
+test("filtres : mots exclus et favoris", () => {
+  const rows = [["1", "a", "C", 1, 1, 0, 1], ["2", "b", "C", 1, 0, 0, 1], ["3", "c", "C", 2, 0, 0, 1]];
+  const titles = { a: "Château de Blois", b: "Château fort", c: "Lyon" };
+  const found = (criteria) => WME.filterCollection(rows, titles, () => ({ state: "unknown" }), criteria).items.map((i) => i.id).sort();
+  assert.deepEqual(found({ text: "chateau -blois" }), ["b"]);
+  assert.deepEqual(found({ text: "-chât" }), ["c"]);
+  assert.deepEqual(found({ fav: "only" }), ["a"]);
+  assert.deepEqual(found({ fav: "no" }), ["b", "c"]);
+});

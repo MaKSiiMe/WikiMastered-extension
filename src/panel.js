@@ -926,7 +926,7 @@ async function filtersView() {
   const check = (key, label) => h("label", { className: "inline" }, h("input", { type: "checkbox", checked: Boolean(c[key]), on: { change: (e) => { c[key] = e.target.checked; } } }), ` ${label}`);
   const rarityChips = (key) => RARITY_CODES.map((r) => h("label", { className: "inline" }, h("input", { type: "checkbox", checked: c[key].includes(r),
     on: { change: (e) => { c[key] = e.target.checked ? [...c[key], r] : c[key].filter((x) => x !== r); } } }), ` ${r}`));
-  const text = h("input", { type: "search", value: c.text || "", placeholder: "mots du titre de la carte (ex. Wikipédia)", className: "wide", on: { input: (e) => { c.text = e.target.value; } } });
+  const text = h("input", { type: "search", value: c.text || "", placeholder: "mots du titre, -mot pour exclure", className: "wide", on: { input: (e) => { c.text = e.target.value; } } });
   const min = h("input", { type: "number", value: c.min ?? "", placeholder: "de", className: "small", on: { input: (e) => { c.min = e.target.value; } } });
   const max = h("input", { type: "number", value: c.max ?? "", placeholder: "à", className: "small", on: { input: (e) => { c.max = e.target.value; } } });
   const price = h("select", { on: { change: (e) => { c.price = e.target.value; range.hidden = c.price !== "range"; } } },
@@ -1081,18 +1081,55 @@ async function filtersView() {
     const mine = c.source === "me";
     const can = { now: mine && await labActive("sellPanel"), queue: mine && await labActive("autoSell") };
     const canSell = can.now || can.queue;
-    fill(results, 
+    const canDiscard = mine && await labActive("discardPanel");
+    // Cases à cocher : un exemplaire (ni favori ni shiny) de chaque ligne cochée.
+    const selectable = can.queue || canDiscard;
+    const chosen = new Map(); // exemplaire -> ligne
+    const bar = h("div", { className: "box", hidden: true });
+    const total = (i) => i.variants.reduce((n, v) => n + v.copies, 0);
+    const drawBar = () => {
+      bar.hidden = !chosen.size;
+      const items = [...chosen.values()];
+      const lasts = items.filter((i) => total(i) < 2);
+      const warn = lasts.length ? [`Dont ${fr(lasts.length)} dernier(s) exemplaire(s) : ${lasts.slice(0, 20).map((i) => i.title).join(", ")}.`] : [];
+      const status = h("span", { className: "muted" });
+      const minutes = h("select", {}, ...DURATIONS.map(([m, l]) => h("option", { value: m, selected: m === 60 }, l)));
+      fill(bar, h("p", {}, h("b", {}, `${fr(items.length)} carte(s) cochée(s)`)),
+        can.queue ? h("div", {}, minutes, " ", h("button", { className: "act small", on: { click: async () => {
+          if (!await dialog({ title: "Ajouter à la file", lines: [`${fr(items.length)} carte(s) partiront aux enchères, à leur cote, sans autre confirmation.`, ...warn], ok: "Ajouter" })) return;
+          let added = 0;
+          for (const i of items) {
+            const r = await ask("panel", { action: "sellQueueAdd", item: { cardId: i.id, rarity: i.rarity, title: i.title, base: "", minutes: Number(minutes.value), last: total(i) < 2 } });
+            if (!r.ok) { status.textContent = ` ${r.error}`; break; }
+            added += 1;
+          }
+          status.textContent += ` ${fr(added)} ajoutée(s) à la file.`;
+        } } }, "Mettre en file de vente")) : null,
+        canDiscard ? h("button", { className: "act small", on: { click: async () => {
+          const names = items.slice(0, 30).map((i) => `${i.title} (${i.rarity})`).join(", ");
+          if (!await dialog({ title: "Défausser", lines: [`${fr(items.length)} carte(s), contre 1 WB chacune : ${names}${items.length > 30 ? "…" : ""}`, ...warn, "C'est définitif."], ok: "Défausser" })) return;
+          const r = await ask("panel", { action: "discardSelected", copies: [...chosen.keys()] });
+          if (!r.ok) { status.textContent = ` ${r.error}`; return; }
+          await run();
+        } } }, "Défausser") : null, status);
+    };
+    const tick = (i) => (selectable && i.sellCopy ? h("input", { type: "checkbox", title: "Cocher", on: { change: (e) => {
+      if (e.target.checked) chosen.set(i.sellCopy, i); else chosen.delete(i.sellCopy);
+      drawBar();
+    } } }) : null);
+    fill(results,
       reply.source && h("p", { className: "muted" }, `Collection de ${reply.source}`),
       h("p", {}, `${fr(reply.count)} carte(s)${reply.count > reply.items.length ? ` (les ${fr(reply.items.length)} premières : menu « Afficher » pour plus)` : ""}`,
         info("« ? » : prix pas encore lu (onglet Collection pour lire les prix manquants). 🔒 : favori, que le site ne laisse ni vendre ni échanger." +
           (canSell ? "\n« Vendre » : un exemplaire de cette rareté qui n'est ni favori ni shiny." : "") +
           (reply.unsure ? "\n« favori ? » : le site ne dit pas si son exemplaire est un favori ; « Lire sa collection » le vérifie." : "") +
           (reply.items.some((i) => i.copies === null) ? "\n« — » : nombre d'exemplaires inconnu sans lire sa collection." : ""))),
+      bar,
       h("table", {}, h("tr", {}, h("th", {}, "Carte"), h("th", {}, "Rareté"), h("th", { className: "num" }, "Ex."), h("th", { className: "num" }, "Prix"), advised ? h("th", {}, "Conseil") : null, mine ? h("th", {}) : null),
         ...reply.items.map((i) => {
           const cell = h("td", {});
           const row = h("tr", {},
-            h("td", {}, i.title, i.variants.length > 1 || i.copies > 1 ? h("div", { className: "muted" }, variants(i)) : null),
+            h("td", {}, tick(i), " ", i.title, i.variants.length > 1 || i.copies > 1 ? h("div", { className: "muted" }, variants(i)) : null),
             h("td", {}, rar(i.rarity, i.shiny), i.starred ? " 🔒" : "", i.unsure ? h("span", { className: "muted", title: "Le site ne dit pas si c'est un favori" }, " favori ?") : ""),
             h("td", { className: "num" }, i.copies === null ? "—" : fr(i.copies)), h("td", { className: "num" }, label(i)),
             i.advice ? h("td", { title: i.advice.why }, ADVICE[i.advice.action], h("div", { className: "muted" }, i.advice.why)) : null, mine ? cell : null);
@@ -1109,6 +1146,8 @@ async function filtersView() {
     text,
     h("div", {}, price, range),
     tagBox,
+    h("label", {}, "Favoris ", h("select", { on: { change: (e) => { c.fav = e.target.value; } } },
+      ...[["", "compris"], ["no", "hors favoris"], ["only", "seulement"]].map(([v, l]) => h("option", { value: v, selected: (c.fav || "") === v }, l)))),
     adviceBox,
     h("label", {}, "Trier par ", sort),
     h("label", {}, "Afficher ", h("select", { on: { change: (e) => { c.limit = Number(e.target.value); } } },

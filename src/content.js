@@ -2556,6 +2556,30 @@
     throw new Error("Aucun paquet à ouvrir.");
   }
 
+  // Défausse des exemplaires cochés dans les Filtres : la route de défausse groupée, par lots de 50. Jamais un favori,
+  // un shiny, ni une ligne de plusieurs exemplaires (le site la défausserait en entier).
+  async function discardSelected(copies) {
+    const wanted = new Set((copies || []).map(String));
+    const collection = await readCollection(true);
+    const ids = collection.rows.filter((r) => wanted.has(r[0]) && !r[4] && !r[5] && r[3] <= 1).map((r) => r[0]);
+    let count = 0;
+    try {
+      for (let i = 0; i < ids.length; i += BULK_BATCH) {
+        if (i) await sleep(1500);
+        const chunk = ids.slice(i, i + BULK_BATCH);
+        const data = await sitePost("/api/user-cards/bulk-discard", { card_ids: chunk });
+        const done = Number(data.discarded_count) || 0;
+        count += done;
+        if (done < chunk.length) throw new Error(`le site n'a défaussé que ${count} carte(s) : relis ta collection`);
+        const gone = new Set(chunk);
+        await patchCollection((c) => { c.rows = c.rows.filter((r) => !gone.has(r[0])); });
+      }
+    } finally {
+      if (count) window.dispatchEvent(new CustomEvent("wikimasters:wikibidous-balance-refresh"));
+    }
+    return { count, skipped: wanted.size - ids.length };
+  }
+
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
     startSharedFill(refresh);
@@ -2913,6 +2937,7 @@
         : message.action === "wishlist" ? panelWishlist(Boolean(message.refresh)).then((data) => ({ ok: true, ...data }))
         : message.action === "loadWishPrices" ? loadWishPrices().then((count) => ({ ok: true, count }))
         : message.action === "tagStatus" ? tagStatus().then((data) => ({ ok: true, ...data }))
+        : message.action === "discardSelected" ? needLab("discardPanel").then(() => discardSelected(message.copies)).then((data) => ({ ok: true, ...data }))
         : message.action === "packInfo" ? packInfo().then((data) => ({ ok: true, ...data }))
         : message.action === "packStar" ? packStar(message.copy, message.on).then(() => ({ ok: true }))
         : message.action === "packTag" ? packTag(message.copy, message.tag, message.on).then(() => ({ ok: true }))
