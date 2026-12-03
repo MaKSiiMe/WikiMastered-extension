@@ -7,6 +7,7 @@
 // (message au content script).
 const WME_NEWS = [
   { version: "1.5.0", items: [
+    { text: "Enchères, Bilan : totaux par jour, semaine ou mois, profit de chaque revente, et ce que valent les achats que tu as gardés." },
     { text: "Filtres, chez un ami : « Échange équilibré » propose quoi demander et quoi donner ; « Copier mon profil » donne à tes amis la liste de ce que tu cherches." },
     { text: "Collection : « Trafic Wikipédia » montre tes cartes et souhaits dont l'article est plus lu que d'habitude." },
     { text: "Filtres : un conseil par carte (garder, échanger, vendre, défausser), avec tes seuils ; rien n'est fait à ta place." },

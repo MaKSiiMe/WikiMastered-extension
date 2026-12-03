@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, dealProfit, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -1708,7 +1708,7 @@
     // Solde de WikiBidous : la route de la pastille du site.
     const wallet = await siteFetch(`${location.origin}/api/wikibidous`, { credentials: "include" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const balance = wallet && Number.isFinite(Number(wallet.balance)) ? Number(wallet.balance) : null;
-    mineCache = { at: Date.now(), balance, ...myMarketIn(data, me) };
+    mineCache = { at: Date.now(), balance, known: Boolean(me), ...myMarketIn(data, me) };
     if (settings.dealBook !== false) await noteDeals(mineCache);
     return mineCache;
   }
@@ -2219,6 +2219,7 @@
     const open = state.market && (state.market.bidding.length || state.market.selling.length);
     if (state.marketAt && Date.now() - state.marketAt < (open ? ALERT_EVERY_MS : ALERT_IDLE_MS)) return;
     const m = await readMarketMine(false);
+    if (!m.known) return; // sans mon identifiant, toutes mes mises passeraient pour dépassées
     state.marketAt = Date.now();
     state.market = { bidding: m.bidding, selling: m.selling };
     if (!alertsOn().auctions) return;
@@ -2364,6 +2365,18 @@
       unpriced: [...theirs.values(), ...spare.values()].filter((c) => c.price === null).length };
   }
   const myInterest = async () => encodeInterest((await readWishlist(false)).map((w) => w.id));
+
+  // Profit par carte (#32). Latent : les cartes achetées, pas revendues et encore dans ma collection, à la cote.
+  async function dealGains() {
+    const { realized, total, held } = dealProfit(await store.get(DEALS_KEY, null));
+    const collection = await readCollection(false).catch(() => null);
+    const mine = new Set(collection ? collection.rows.map((r) => `${r[1]}|${r[2]}`) : []);
+    const open = held.filter((h) => mine.has(`${h.cardId}|${h.rarity}`)).map((h) => {
+      const price = cardPrice(h.cardId, h.rarity);
+      return { ...h, quote: price ? price.avg : null, gain: price ? price.avg - h.paid : null };
+    });
+    return { realized: realized.slice(0, 50), total, open: open.slice(0, 50), latent: open.reduce((n, h) => n + (h.gain || 0), 0) };
+  }
 
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
@@ -2719,6 +2732,7 @@
         : message.action === "wishlist" ? panelWishlist(Boolean(message.refresh)).then((data) => ({ ok: true, ...data }))
         : message.action === "loadWishPrices" ? loadWishPrices().then((count) => ({ ok: true, count }))
         : message.action === "tagStatus" ? tagStatus().then((data) => ({ ok: true, ...data }))
+        : message.action === "dealGains" ? dealGains().then((data) => ({ ok: true, ...data }))
         : message.action === "tradeOffer" ? tradeOffer(message.source, message.code).then((data) => ({ ok: true, ...data }))
         : message.action === "myInterest" ? myInterest().then((code) => ({ ok: true, code }))
         : message.action === "viewsRun" ? Promise.resolve().then(() => { startViews(); return { ok: true }; })
