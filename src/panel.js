@@ -1381,6 +1381,15 @@ async function featuresView(state) {
     const input = e.target;
     requestAccess([]).then((granted) => (granted ? ask("images", { on: true }) : (input.checked = false)), () => { input.checked = false; });
   });
+  // Notifications : permission demandée pendant le clic.
+  const alertBox = (key, needsPermission) => box(Boolean(state.alerts && state.alerts[key]), async (e) => {
+    const input = e.target;
+    if (input.checked && needsPermission && !await chrome.permissions.request({ permissions: ["notifications"] }).catch(() => false)) {
+      input.checked = false;
+      return;
+    }
+    ask("alerts", { key, on: input.checked });
+  });
   const { [SHARED_KEY]: sharedSaved = {} } = await chrome.storage.local.get(SHARED_KEY);
   const sharedBox = box(Boolean(WME.sharedConfig(sharedSaved)), async (e) => {
     const input = e.target;
@@ -1402,6 +1411,11 @@ async function featuresView(state) {
     row("Alerte paquets pleins", "Le nombre de paquets s'affiche en orange sur l'icône de l'extension quand le stock est plein (épingle l'icône). " +
       "Seulement avec un onglet du site ouvert ; ouvertures sur le téléphone comprises.", send("packAlert", state.packAlert)),
     row("Bilan des achats et ventes", "Dépenses, recettes et solde par jour (onglet Enchères, Bilan).", send("dealBook", state.dealBook)),
+    row("Alertes d'enchères", "Notification quand tu es dépassé, 5 min avant la fin, et quand c'est gagné ou vendu. Avec un onglet du site " +
+      "ouvert ; tes enchères sont relues une fois par minute.", alertBox("auctions", true)),
+    row("Alertes de souhaits", "Notification quand une carte de ta liste de souhaits est mise en vente sous sa cote (prix fiable seulement), " +
+      "d'après les annonces du site.", alertBox("wishes", true)),
+    row("Temps restant dans l'onglet", "Le titre de l'onglet montre ta prochaine fin d'enchère et si tu es en tête.", alertBox("title", false)),
     h("h3", {}, "Onglets du panneau"),
     row("Page", "Selon la page ouverte : paquets restants, cartes les plus chères, tes mises, la vitrine d'un ami, qui a une carte, l'analyse d'une enchère ouverte, les succès proches. Toujours affiché."),
     row("Collection", "Valeur de ta collection par rareté, courbe de valeur, lecture des prix manquants, étiquettes automatiques.", tabBox("collection")),
@@ -1476,6 +1490,7 @@ const DATA = [
   { key: "prices-v2", label: "Cache des prix", clear: true, backup: true },
   { key: "wmCollection", label: "Collection (relue toutes les 12 h)", clear: true, backup: false },
   { key: "wmShiny", label: "Ventes shiny reçues", clear: true, backup: false },
+  { key: "wmAlerts", label: "Alertes : déjà données", clear: true, backup: false },
   { key: "wmOwned", label: "Cartes possédées ou non (« ✓ »)", clear: true, backup: false },
   { key: "wmPulls", label: "Récap des paquets", clear: false, backup: true },
   { key: "wmPullBaseline", label: "Compteurs repris de « Prix moyen collection »", clear: false, backup: true },

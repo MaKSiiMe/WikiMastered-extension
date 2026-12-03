@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -91,7 +91,9 @@
     autoDiscard: { rarities: ["C", "PC"], maxPrice: null, duplicatesOnly: true },
     // wishPrune : retirer de la liste de souhaits les cartes possédées. autoTags : étiquettes automatiques (thèmes
     // Wikidata, « Doublon », « GIF »), à la demande ou toutes les 6 h (auto). Tout coupé par défaut.
-    wishPrune: false, autoTags: { themes: [], duplicate: false, gif: false, auto: false } };
+    wishPrune: false, autoTags: { themes: [], duplicate: false, gif: false, auto: false },
+    // alerts : notifications (enchères, souhaits en vente) et temps restant dans le titre de l'onglet.
+    alerts: { auctions: false, wishes: false, title: false } };
   // Fonctions avancées (src/lib.js, LABS) : tout ce qui agit à la place du joueur ne tourne que coché dans les Réglages.
   // Une action d'une fonction décochée est refusée ici aussi.
   let labs = { on: [] };
@@ -2201,6 +2203,95 @@
   }
   window.addEventListener("pagehide", () => { showPacks({ full: false }); store.set(PACK_READ_KEY, 0); });
 
+  // ------------------------------------------------------------------ alertes (#35), onglet du site ouvert. Un seul
+  // onglet lit (verrou, au plus une fois par minute) ; tous écrivent le titre d'après la même lecture. Souhaits : les
+  // notifications « marketplace_wishlist_listed » du site (lues, jamais marquées comme lues), puis la page de chaque
+  // enchère annoncée (3 par minute au plus) comparée à la cote. Rien d'écrit sur le site, aucune mise.
+  const ALERTS_KEY = "wmAlerts"; // { read, marketAt, market, seen, cursor, pending: [{ auctionId, at, found, auction }] }
+  const ALERT_EVERY_MS = 55e3;
+  const ALERT_IDLE_MS = 5 * 60e3; // aucune mise ni vente en cours : le marché est relu moins souvent
+  const WISH_DETAILS = 3;
+  const WISH_KEEP_MS = 15 * 60e3;
+  const alertsOn = () => settings.alerts || {};
+  const notify = (alerts) => (alerts.length ? chrome.runtime.sendMessage({ type: "notify", alerts }).catch(() => {}) : null);
+
+  async function alertMarket(state) {
+    const open = state.market && (state.market.bidding.length || state.market.selling.length);
+    if (state.marketAt && Date.now() - state.marketAt < (open ? ALERT_EVERY_MS : ALERT_IDLE_MS)) return;
+    const m = await readMarketMine(false);
+    state.marketAt = Date.now();
+    state.market = { bidding: m.bidding, selling: m.selling };
+    if (!alertsOn().auctions) return;
+    const { alerts, seen } = auctionAlerts(m, state.seen);
+    state.seen = seen;
+    notify(alerts);
+  }
+
+  async function alertWishes(state) {
+    const a = await supaAccess();
+    if (!state.cursor) state.cursor = new Date().toISOString();
+    const response = await fetch(`${a.base}notifications?select=created_at,data&user_id=eq.${encodeURIComponent(a.userId)}` +
+      `&type=eq.marketplace_wishlist_listed&created_at=gt.${encodeURIComponent(state.cursor)}&order=created_at.asc&limit=50`,
+      { credentials: "omit", headers: a.headers });
+    if (!response.ok) return;
+    const fresh = wishListings(await response.json());
+    if (fresh.length) state.cursor = fresh[fresh.length - 1].at;
+    state.pending = [...(state.pending || []), ...fresh.map((l) => ({ ...l, found: Date.now() }))].slice(-30);
+    let reads = 0;
+    const keep = [];
+    const alerts = [];
+    for (const item of state.pending) {
+      if (Date.now() - item.found > WISH_KEEP_MS) continue;
+      if (!item.auction && reads < WISH_DETAILS) {
+        reads += 1;
+        const page = await siteFetch(`${location.origin}/api/marketplace/${encodeURIComponent(item.auctionId)}`, { credentials: "include" });
+        if (page.ok) {
+          const detail = await page.json();
+          [item.auction] = auctionsIn({ auctions: [detail && detail.auction] });
+          if (!item.auction || item.auction.shiny) continue; // illisible, ou shiny (sans cote)
+        } else if (page.status === 404) continue;
+        else reads = WISH_DETAILS; // le site refuse : on n'insiste pas
+      }
+      const auction = item.auction;
+      if (!auction) { keep.push(item); continue; }
+      if (auction.endAt && auction.endAt <= Date.now()) continue;
+      const price = cardPriceInfo(auction.cardId, auction.rarity);
+      if (price.state === "unknown") {
+        want(auction.cardId, "background", auction.rarity);
+        keep.push(item);
+      } else if (price.state === "price" && price.sure && minBid(auction) < price.avg) {
+        alerts.push({ key: `wish:${item.auctionId}`, title: "Souhait en vente sous sa cote",
+          message: `${auction.title} (${auction.rarity}) : dès ${wb(minBid(auction))} WB, cote ${wb(price.avg)} WB`,
+          path: `/marketplace/${item.auctionId}` });
+      }
+    }
+    state.pending = keep;
+    notify(alerts);
+  }
+
+  async function alertRead() {
+    const on = alertsOn();
+    if (!(on.auctions || on.wishes || on.title) || currentPauses().length) return;
+    const state = await store.get(ALERTS_KEY, {});
+    if (state.read && Date.now() - state.read < ALERT_EVERY_MS) return;
+    state.read = Date.now();
+    try {
+      if (on.auctions || on.title) await alertMarket(state);
+      if (on.wishes) await alertWishes(state);
+    } finally {
+      await store.set(ALERTS_KEY, state);
+    }
+  }
+
+  async function showTitle() {
+    const state = alertsOn().title ? await store.get(ALERTS_KEY, {}) : {};
+    // Lecture trop ancienne (aucun onglet n'a lu depuis 10 min) : rien plutôt qu'un statut faux.
+    const status = state.marketAt && Date.now() - state.marketAt < 2 * ALERT_IDLE_MS ? titleStatus(state.market) : "";
+    const next = retitle(document.title, status);
+    if (next !== document.title) document.title = next;
+  }
+  const alertTick = () => locked("wme-alerts", { ifAvailable: true }, alertRead).catch(() => {}).then(showTitle).catch(() => {});
+
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
     startSharedFill(refresh);
@@ -2606,6 +2697,11 @@
     } else if (message.type === "dealBook") {
       settings.dealBook = Boolean(message.on);
       store.set("settings", settings);
+    } else if (message.type === "alerts" && ["auctions", "wishes", "title"].includes(message.key)) {
+      settings.alerts = { ...alertsOn(), [message.key]: Boolean(message.on) };
+      // Souhaits recochés : seulement les mises en vente à partir de maintenant.
+      const forget = message.key === "wishes" ? store.get(ALERTS_KEY, {}).then((s) => store.set(ALERTS_KEY, { ...s, cursor: "", pending: [] })) : Promise.resolve();
+      forget.then(() => store.set("settings", settings)).then(alertTick);
     } else if (message.type === "packAlert") {
       settings.packAlert = Boolean(message.on);
       store.set("settings", settings);
@@ -2642,6 +2738,7 @@
       tradeInfo: settings.trades !== false,
       dealBook: settings.dealBook !== false,
       packAlert: settings.packAlert !== false,
+      alerts: alertsOn(),
       lastPack: lastPack && { at: lastPack.at, cards: lastPack.cards.map((c) => ({ copy: c.copy, title: c.title, rarity: c.rarity, shiny: c.shiny,
         wasOwned: c.wasOwned, discarded: c.discarded, price: priceOf(c, true) })) },
       clickInfo,
@@ -2673,6 +2770,8 @@
     setTimeout(maybeAutoTag, 60e3);
     setInterval(maybeAutoTag, 10 * 60e3);
     setInterval(sellTick, SELL_TICK_MS);
+    setTimeout(alertTick, 15e3);
+    setInterval(alertTick, 20e3);
     shinyBook = await store.get(SHINY_KEY, shinyBook);
     const shinyTick = () => syncShiny().catch(() => {});
     setTimeout(shinyTick, 8e3);

@@ -6,6 +6,9 @@
 // bouton « Activer » pour une fonction avancée (elle a son avertissement). option : réglage qu'un bouton « Activer » allume
 // (message au content script).
 const WME_NEWS = [
+  { version: "1.5.0", items: [
+    { text: "Réglages, Fonctionnalités : alertes (coupées par défaut) quand tu es dépassé, qu'une enchère se termine, ou qu'une carte souhaitée est en vente sous sa cote ; et le temps restant dans le titre de l'onglet." },
+  ] },
   { version: "1.4.1", items: [
     { text: "Filtres : « Vendre » et la vente automatique marchent aussi sur une carte en un seul exemplaire, avec une confirmation. Jamais un favori ni un shiny." },
     { text: "Collection : étiquettes automatiques plus fiables. Si Wikidata ne répond pas, l'extension réessaie, puis propose quand même « Doublon » et les cartes déjà classées." },

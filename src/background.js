@@ -81,3 +81,33 @@ chrome.runtime.onMessage.addListener((message) => {
   }).catch(() => {});
   return undefined;
 });
+
+// Alertes (#35, src/content.js) : notifications du navigateur. La permission est facultative, demandée quand le joueur
+// coche une alerte : sans elle, chrome.notifications n'existe pas. L'identifiant porte la page à ouvrir au clic.
+function openFromNotification(id) {
+  const path = String(id).split("|")[1] || "";
+  if (!/^\/marketplace\/[\w-]+$/.test(path)) return;
+  const url = `https://www.wiki-masters.com${path}`;
+  chrome.notifications.clear(id);
+  chrome.tabs.query({ url: ["https://www.wiki-masters.com/*", "https://wiki-masters.com/*"] }).then(async ([tab]) => {
+    if (!tab) return chrome.tabs.create({ url });
+    await chrome.tabs.update(tab.id, { url, active: true });
+    return chrome.windows.update(tab.windowId, { focused: true });
+  }).catch(() => {});
+}
+function listenNotifications() {
+  if (chrome.notifications && !chrome.notifications.onClicked.hasListener(openFromNotification)) {
+    chrome.notifications.onClicked.addListener(openFromNotification);
+  }
+}
+listenNotifications();
+if (chrome.permissions && chrome.permissions.onAdded) chrome.permissions.onAdded.addListener(listenNotifications);
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (!message || message.type !== "notify" || !chrome.notifications || !Array.isArray(message.alerts)) return undefined;
+  for (const a of message.alerts.slice(0, 5)) {
+    chrome.notifications.create(`wme|${a.path}|${a.key}`, { type: "basic", iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
+      title: String(a.title), message: String(a.message) });
+  }
+  return undefined;
+});

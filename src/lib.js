@@ -1015,6 +1015,62 @@ const WME = (() => {
     return { stock: Math.min(cap, profile.packs_remaining + gained), cap };
   }
 
+  // ------------------------------------------------------------------ alertes (#35)
+  const ENDING_MS = 5 * 60e3;   // « se termine bientôt »
+  const SETTLED_MS = 30 * 60e3; // une enchère réglée depuis plus longtemps n'est plus annoncée
+
+  /** market : myMarketIn. seen : { clé: date } des alertes déjà données. -> { alerts: [{ key, title, message, path }],
+   * seen } : dépassé (à chaque nouveau prix), fin dans 5 min, gagnée, vendue ou invendue. */
+  function auctionAlerts(market, seen = {}, now = Date.now()) {
+    const known = Object.fromEntries(Object.entries(seen).filter(([, at]) => now - at < 86400e3));
+    const alerts = [];
+    const add = (key, a, title, message) => {
+      if (known[key]) return;
+      known[key] = now;
+      alerts.push({ key, title, message: `${a.title} (${a.rarity}) : ${message}`, path: `/marketplace/${a.id}` });
+    };
+    const soon = (a) => a.endAt && a.endAt > now && a.endAt - now <= ENDING_MS;
+    const minutes = (a) => Math.max(1, Math.round((a.endAt - now) / 60e3));
+    for (const a of market.bidding || []) {
+      if (!a.leading) add(`out:${a.id}:${a.price}`, a, "Enchère dépassée", `${wb(a.price)} WB`);
+      if (soon(a)) add(`end:${a.id}`, a, "Enchère bientôt finie", `${minutes(a)} min, ${a.leading ? "tu es en tête" : "tu es dépassé"}`);
+    }
+    for (const a of market.selling || []) {
+      if (soon(a)) add(`end:${a.id}`, a, "Vente bientôt finie", `${minutes(a)} min, ${a.hasBid ? `${wb(a.price)} WB` : "personne n'a misé"}`);
+    }
+    const recent = (a) => a.id && a.endAt && a.endAt <= now && now - a.endAt < SETTLED_MS;
+    for (const a of (market.won || []).filter(recent)) add(`won:${a.id}`, a, "Enchère gagnée", `${wb(a.final ?? a.price)} WB`);
+    for (const a of (market.history || []).filter(recent)) {
+      if (a.status === "settled_unsold") add(`sold:${a.id}`, a, "Carte invendue", "aucune mise");
+      else if (a.final > 0) add(`sold:${a.id}`, a, "Carte vendue", `${wb(a.final)} WB`);
+    }
+    return { alerts, seen: known };
+  }
+
+  /** Début du titre de l'onglet : la mise (sinon la vente) qui finit le plus tôt. "" : rien en cours. */
+  function titleStatus(market, now = Date.now()) {
+    const open = (list) => (list || []).filter((a) => a.endAt > now).sort((a, b) => a.endAt - b.endAt)[0];
+    const bid = open(market && market.bidding);
+    const a = bid || open(market && market.selling);
+    if (!a) return "";
+    const minutes = Math.ceil((a.endAt - now) / 60e3);
+    const left = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+    return `⏳ ${left} ${bid ? (bid.leading ? "en tête" : "dépassé") : "vente"}`;
+  }
+
+  /** Titre de la page avec ce début (l'ancien est retiré) ; status "" : le titre du site seul. */
+  const retitle = (title, status) => {
+    const own = String(title).replace(/^⏳ [^|]*\| /, "");
+    return status ? `${status} | ${own}` : own;
+  };
+
+  /** Notifications « carte souhaitée mise en vente » du site (table notifications) : [{ auctionId, at }]. */
+  function wishListings(rows) {
+    return (Array.isArray(rows) ? rows : [])
+      .map((r) => ({ auctionId: String((r && r.data && r.data.auction_id) || ""), at: String((r && r.created_at) || "") }))
+      .filter((r) => /^[\w-]{1,64}$/.test(r.auctionId) && r.at);
+  }
+
   // ------------------------------------------------------------------ bilan des achats et ventes
   // Le site ne garde que les dernières enchères gagnées et mes dernières ventes : on les note au fil des lectures.
   // book : { read, since (date à partir de laquelle rien ne manque ; 0 : tout), seen: { id: [vente (0|1), date,
@@ -1356,7 +1412,7 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

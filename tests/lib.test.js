@@ -558,3 +558,32 @@ test("ventes shiny réelles : la plus récente d'abord, par carte et rareté, sa
   assert.equal(book.since, 40);
   assert.equal(WME.shinyQuote(book, "c", "UR"), null);
 });
+
+test("alertes d'enchères : une seule fois chacune, dépassé de nouveau à un nouveau prix", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  const a = (id, over = {}) => ({ id, title: id, rarity: "R", price: 10, endAt: now + 3 * 60e3, leading: true, ...over });
+  const market = { bidding: [a("b1"), a("b2", { leading: false, endAt: now + 3600e3 })], selling: [],
+    won: [a("w1", { endAt: now - 60e3, final: 12 }), a("old", { endAt: now - 3600e3, final: 5 })],
+    history: [a("s1", { endAt: now - 60e3, status: "settled_unsold" })] };
+  const first = WME.auctionAlerts(market, {}, now);
+  assert.deepEqual(first.alerts.map((x) => x.key), ["end:b1", "out:b2:10", "won:w1", "sold:s1"]);
+  assert.equal(first.alerts[0].path, "/marketplace/b1");
+  assert.deepEqual(WME.auctionAlerts(market, first.seen, now).alerts, []);
+  const raised = { bidding: [a("b2", { leading: false, price: 15, endAt: now + 3600e3 })] };
+  assert.deepEqual(WME.auctionAlerts(raised, first.seen, now).alerts.map((x) => x.key), ["out:b2:15"]);
+});
+
+test("titre de l'onglet : la mise qui finit le plus tôt, retirée ensuite", () => {
+  const now = 1000;
+  const status = WME.titleStatus({ bidding: [{ endAt: now + 90e3, leading: false }], selling: [{ endAt: now + 10e3 }] }, now);
+  assert.equal(status, "⏳ 2 min dépassé");
+  assert.equal(WME.titleStatus({ bidding: [], selling: [{ endAt: now + 3900e3 }] }, now), "⏳ 1 h 05 vente");
+  assert.equal(WME.titleStatus({ bidding: [], selling: [] }, now), "");
+  assert.equal(WME.retitle("⏳ 3 min en tête | Wiki Masters", status), "⏳ 2 min dépassé | Wiki Masters");
+  assert.equal(WME.retitle("⏳ 3 min en tête | Wiki Masters", ""), "Wiki Masters");
+});
+
+test("annonces de souhaits : l'enchère et la date, le reste écarté", () => {
+  assert.deepEqual(WME.wishListings([{ created_at: "t1", data: { auction_id: "a-1" } }, { created_at: "t2", data: {} },
+    { created_at: "t3", data: { auction_id: "../x" } }, null]), [{ auctionId: "a-1", at: "t1" }]);
+});
