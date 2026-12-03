@@ -7,6 +7,8 @@
 // (message au content script).
 const WME_NEWS = [
   { version: "1.5.0", items: [
+    { text: "Collection : lire les prix manquants des raretés de ton choix, C, PC et R comprises." },
+    { text: "Collection : « Réclamer les succès » (fonction avancée), en un clic ou tout seul." },
     { text: "Enchères, Vente : « Vendre par règle » (fonction avancée, vente automatique) met aux enchères toutes les cartes sous le prix que tu choisis, au fil des créneaux libres." },
     { text: "Enchères, Bilan : totaux par jour, semaine ou mois, profit de chaque revente, et ce que valent les achats que tu as gardés." },
     { text: "Filtres, chez un ami : « Échange équilibré » propose quoi demander et quoi donner ; « Copier mon profil » donne à tes amis la liste de ce que tu cherches." },

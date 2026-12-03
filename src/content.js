@@ -2416,6 +2416,64 @@
     return { realized: realized.slice(0, 50), total, open: open.slice(0, 50), latent: open.reduce((n, h) => n + (h.gain || 0), 0) };
   }
 
+  // ------------------------------------------------------------------ succès (fonction avancée claimAchievements) : ce que
+  // fait la page /achievements du site. Vérification (débloque les succès atteints), lecture des débloqués pas encore
+  // réclamés, puis une réclamation par seconde ; arrêt au premier refus.
+  const CLAIM_KEY = "wmClaim"; // { auto, at (dernier passage automatique) }
+  const CLAIM_EVERY_MS = 15 * 60e3;
+  let claiming = null;
+
+  async function claimable() {
+    const a = await supaAccess();
+    const get = async (query) => {
+      const response = await fetch(a.base + query, { credentials: "omit", headers: a.headers });
+      if (!response.ok) throw new Error(`Lecture des succès refusée (HTTP ${response.status})`);
+      return response.json();
+    };
+    const mine = await get(`user_achievements?select=achievement_id&user_id=eq.${encodeURIComponent(a.userId)}&claimed_at=is.null`);
+    if (!mine.length) return [];
+    const all = new Map((await get("achievements?select=id,title,wikibidous_reward")).map((x) => [x.id, x]));
+    return mine.map((m) => all.get(m.achievement_id)).filter(Boolean)
+      .map((x) => ({ id: x.id, title: String(x.title || x.id), reward: Number(x.wikibidous_reward) || 0 }));
+  }
+
+  async function sitePost(path, body) {
+    const response = await siteFetch(location.origin + path, { method: "POST", credentials: "include",
+      headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || (data && data.error)) {
+      if (data && data.human_verification_required) throw new Error("le site demande une vérification : fais-la sur le site");
+      throw new Error((data && (data.error || data.message)) || `refusé par le site (HTTP ${response.status})`);
+    }
+    return data;
+  }
+
+  const claimCheck = () => sitePost("/api/achievements/check", { event: "achievements_sync" }).then(claimable);
+
+  function claimAll() {
+    claiming ||= (async () => {
+      const done = [];
+      try {
+        for (const item of await claimCheck()) {
+          if (done.length) await sleep(1000);
+          await sitePost("/api/achievements/claim", { achievement_id: item.id });
+          done.push(item);
+        }
+      } finally {
+        if (done.length) window.dispatchEvent(new CustomEvent("wikimasters:wikibidous-balance-refresh"));
+      }
+      return { count: done.length, reward: done.reduce((n, x) => n + x.reward, 0), titles: done.map((x) => x.title) };
+    })().finally(() => { claiming = null; });
+    return claiming;
+  }
+
+  const claimTick = () => locked("wme-claim", { ifAvailable: true }, async () => {
+    const saved = await store.get(CLAIM_KEY, {});
+    if (!labOn(labs, "claimAchievements") || !saved.auto || document.hidden || Date.now() - (saved.at || 0) < CLAIM_EVERY_MS) return;
+    await store.set(CLAIM_KEY, { ...saved, at: Date.now() });
+    await claimAll();
+  }).catch(() => {});
+
   async function panelSummary(refresh) {
     const collection = await readCollection(refresh);
     startSharedFill(refresh);
@@ -2773,6 +2831,8 @@
         : message.action === "wishlist" ? panelWishlist(Boolean(message.refresh)).then((data) => ({ ok: true, ...data }))
         : message.action === "loadWishPrices" ? loadWishPrices().then((count) => ({ ok: true, count }))
         : message.action === "tagStatus" ? tagStatus().then((data) => ({ ok: true, ...data }))
+        : message.action === "claimList" ? needLab("claimAchievements").then(claimCheck).then((list) => ({ ok: true, list }))
+        : message.action === "claimAll" ? needLab("claimAchievements").then(claimAll).then((data) => ({ ok: true, ...data }))
         : message.action === "dealGains" ? dealGains().then((data) => ({ ok: true, ...data }))
         : message.action === "tradeOffer" ? tradeOffer(message.source, message.code).then((data) => ({ ok: true, ...data }))
         : message.action === "myInterest" ? myInterest().then((code) => ({ ok: true, code }))
@@ -2902,6 +2962,8 @@
     setTimeout(maybeAutoTag, 60e3);
     setInterval(maybeAutoTag, 10 * 60e3);
     setInterval(sellTick, SELL_TICK_MS);
+    setTimeout(claimTick, 30e3);
+    setInterval(claimTick, 60e3);
     setTimeout(alertTick, 15e3);
     setInterval(alertTick, 20e3);
     shinyBook = await store.get(SHINY_KEY, shinyBook);
