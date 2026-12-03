@@ -483,7 +483,7 @@ async function collectionView(first) {
   const s = await summary(false);
   if (!s.ok) return error(s);
   const sum = s.summary;
-  const missingRare = ["L", "UR", "SR"].reduce((n, r) => n + (s.missing[r] || 0), 0);
+  const priceRead = await priceReadBox(s.missing);
   return [
     readLine(s),
     h("p", { className: "big" }, `≈ ${fr(sum.value)} WB`, info("Seuls les prix connus comptent. Ils viennent des pages que tu ouvres, du serveur " +
@@ -493,21 +493,66 @@ async function collectionView(first) {
     s.sharedFill && h("p", { className: "muted" }, s.sharedFill),
     sparkline(s.history),
     collectionRarities(sum),
-    h("button", {
-      className: "act", disabled: missingRare === 0,
-      on: { click: async (e) => {
-        e.target.disabled = true;
-        const reply = await ask("panel", { action: "loadPrices", rarities: ["L", "UR", "SR"] });
-        e.target.textContent = reply.ok ? `${fr(reply.count)} carte(s) en file : les prix arrivent au fil des minutes` : reply.error;
-      } },
-    }, missingRare ? `Lire les prix manquants des L, UR, SR (${fr(missingRare)})` : "Tous les prix des L, UR, SR sont connus"),
+    priceRead,
     h("h3", {}, "Mes cartes les plus chères"),
     h("table", {}, ...sum.top.map((c) => h("tr", {}, h("td", {}, c.title), h("td", {}, rar(c.rarity)),
       h("td", { className: "num" }, `${c.sure ? "" : "≈ "}${wb(c.price)}`)))),
     await autoTagBox(),
     trafficBox(),
+    (await labActive("claimAchievements")) ? await claimBox() : null,
     (await labActive("discardPanel")) ? await bulkDiscardBox() : null,
   ];
+}
+
+// Lire les prix manquants des raretés choisies (gardées). La vente par règle ne vend pas une carte sans prix.
+async function priceReadBox(missing) {
+  const { wmPriceRarities } = await chrome.storage.local.get("wmPriceRarities");
+  let chosen = wmPriceRarities || ["L", "UR", "SR"];
+  const button = h("button", { className: "act" });
+  const label = () => {
+    const n = chosen.reduce((total, r) => total + (missing[r] || 0), 0);
+    button.disabled = n === 0;
+    button.textContent = n ? `Lire les prix manquants (${fr(n)} cartes)` : chosen.length ? "Tous les prix de ces raretés sont connus" : "Choisis des raretés";
+  };
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    const reply = await ask("panel", { action: "loadPrices", rarities: chosen });
+    button.textContent = reply.ok ? `${fr(reply.count)} carte(s) en file : les prix arrivent au fil des minutes` : reply.error;
+  });
+  label();
+  return h("div", {},
+    h("div", {}, h("span", { className: "muted" }, "Prix à lire : "), ...RARITY_CODES.map((code) => h("label", { className: "inline" },
+      h("input", { type: "checkbox", checked: chosen.includes(code), on: { change: (e) => {
+        chosen = e.target.checked ? [...chosen, code] : chosen.filter((x) => x !== code);
+        chrome.storage.local.set({ wmPriceRarities: chosen });
+        label();
+      } } }), " ", rar(code))),
+      info("Lus au fil des minutes, après les cartes affichées, dans le quota du site : des milliers de C et PC prennent des heures. " +
+        "Les prix partagés en donnent une partie tout de suite.")),
+    button);
+}
+
+// Succès (fonction avancée) : construit une fois.
+let claimView = null;
+async function claimBox() {
+  if (claimView) return claimView;
+  const { wmClaim = {} } = await chrome.storage.local.get("wmClaim");
+  const result = h("div", {});
+  const button = h("button", { className: "act", on: { click: async () => {
+    button.disabled = true;
+    fill(result, h("p", { className: "muted" }, "Réclamation…"));
+    const reply = await ask("panel", { action: "claimAll" });
+    button.disabled = false;
+    fill(result, !reply.ok ? h("p", { className: "error" }, reply.error)
+      : h("p", {}, reply.count ? `${fr(reply.count)} récompense(s) réclamée(s), +${wb(reply.reward)} WB : ${reply.titles.join(", ")}` : "Rien à réclamer."));
+  } } }, "Tout réclamer");
+  const auto = h("input", { type: "checkbox", checked: Boolean(wmClaim.auto), on: { change: async (e) => {
+    const { wmClaim: now = {} } = await chrome.storage.local.get("wmClaim");
+    await chrome.storage.local.set({ wmClaim: { ...now, auto: e.target.checked, at: 0 } });
+  } } });
+  claimView = h("div", { className: "box" }, h("h3", {}, "Succès"),
+    h("label", {}, auto, " Réclamer tout seul (toutes les 15 min, onglet du site visible)"), button, result);
+  return claimView;
 }
 
 // Répartition de la collection par rareté : les mêmes barres que les paquets, avec la valeur et les cartes sans prix.
@@ -1683,6 +1728,8 @@ const DATA = [
   { key: "wmAlerts", label: "Alertes : déjà données", clear: true, backup: false },
   { key: "wmViews", label: "Trafic Wikipédia du jour", clear: true, backup: false },
   { key: "wmSellRule", label: "Règle de vente automatique", clear: false, backup: true },
+  { key: "wmClaim", label: "Succès : réclamation automatique", clear: false, backup: true },
+  { key: "wmPriceRarities", label: "Raretés dont lire les prix", clear: false, backup: true },
   { key: "wmAdvice", label: "Seuils du conseil par carte", clear: false, backup: true },
   { key: "wmOwned", label: "Cartes possédées ou non (« ✓ »)", clear: true, backup: false },
   { key: "wmPulls", label: "Récap des paquets", clear: false, backup: true },

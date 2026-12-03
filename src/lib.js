@@ -1277,6 +1277,8 @@ const WME = (() => {
       detail: "Bouton « Vendre » (onglets Filtres et Enchères) : met une carte (ni favorite ni shiny) aux enchères sur le marché du site." },
     { id: "autoSell", label: "Vente automatique (liste d'attente)",
       detail: "Les cartes de ta liste d'attente (onglet Enchères, Vente) sont mises aux enchères dès qu'un créneau de vente se libère, sans confirmation. Il faut un onglet du site ouvert." },
+    { id: "claimAchievements", label: "Réclamer les succès",
+      detail: "Bouton « Tout réclamer » (onglet Collection) et, en option, réclamation toute seule des récompenses des succès débloqués." },
   ];
   // Prix partagés : adresse du serveur commun (server/), sans aucun jeton ici. Vide : fonction éteinte.
   const SHARED_URL = "https://wikimastered-share.wikimastered-share.workers.dev";
