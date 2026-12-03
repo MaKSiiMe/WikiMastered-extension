@@ -1196,13 +1196,73 @@ async function wishesView() {
 }
 
 // ------------------------------------------------------------------ Paquets : récap et automatisation
+// Sur le dernier paquet : vendre, favori et étiquettes carte par carte, puis le paquet suivant. Construit une fois par
+// paquet, pour ne pas effacer un formulaire ouvert.
+let packActionsCache = null; // { at, box }
+async function packActions(at) {
+  if (packActionsCache && packActionsCache.at === at) return packActionsCache.box;
+  const reply = await ask("panel", { action: "packInfo" });
+  if (!reply.ok) return h("p", { className: "error" }, reply.error);
+  const can = { now: await labActive("sellPanel"), queue: await labActive("autoSell") };
+  const note = h("p", { className: "muted" });
+  const tags = Object.entries(reply.tags).sort(([, a], [, b]) => a.localeCompare(b, "fr"));
+  const act = async (action, extra) => {
+    const r = await ask("panel", { action, ...extra });
+    note.textContent = r.ok ? "" : r.error;
+    return r.ok;
+  };
+  const line = (c) => {
+    const cell = h("td", {});
+    const mine = new Set(c.tags);
+    const chips = h("div", { className: "muted" });
+    const drawChips = () => fill(chips, ...tags.filter(([id]) => mine.has(id)).map(([id, name]) => h("span", { className: "chip" }, name,
+      h("button", { title: "Retirer", ariaLabel: `Retirer ${name}`, on: { click: async () => {
+        if (await act("packTag", { copy: c.copy, tag: id, on: false })) { mine.delete(id); drawChips(); }
+      } } }, "×"))));
+    drawChips();
+    const star = h("button", { className: "act small", title: "Favori" }, c.starred ? "★" : "☆");
+    star.addEventListener("click", async () => {
+      if (!await act("packStar", { copy: c.copy, on: !c.starred })) return;
+      c.starred = !c.starred;
+      star.textContent = c.starred ? "★" : "☆";
+    });
+    const pick = tags.length ? h("select", { className: "small", on: { change: async (e) => {
+      const id = e.target.value;
+      e.target.value = "";
+      if (id && await act("packTag", { copy: c.copy, tag: id, on: true })) { mine.add(id); drawChips(); }
+    } } }, h("option", { value: "" }, "+ étiquette"), ...tags.map(([id, name]) => h("option", { value: id }, name))) : null;
+    const row = h("tr", {}, h("td", {}, c.title, " ", rar(c.rarity, c.shiny), chips), h("td", {}, star, " ", pick), cell);
+    if ((can.now || can.queue) && !c.shiny) {
+      cell.append(h("button", { className: "act small", on: { click: () => {
+        if (c.starred) { note.textContent = "Favori : le site ne le met pas en vente."; return; }
+        sellForm({ id: c.id, title: c.title, rarity: c.rarity, price: c.price, sellCopy: c.copy, variants: [{ copies: c.total }] }, row, cell, 3, can);
+      } } }, "Vendre"));
+    }
+    return row;
+  };
+  const box = h("div", {},
+    reply.cards.length ? h("details", { open: true }, h("summary", {}, "Vendre, favori, étiquettes"), h("table", {}, ...reply.cards.map(line))) : null,
+    (await labActive("openNext")) ? h("button", { className: "act primary", on: { click: () => act("openNext", {}) } }, "Ouvrir le prochain") : null,
+    note);
+  packActionsCache = { at, box };
+  return box;
+}
+
 async function packsView() {
   const state = await ask("state");
   if (!state || state.ok === false) return error(state || {});
   const live = h("div", {});
+  const actions = h("div", {});
+  let shownPack = null;
   const refresh = async (st) => {
     const now = st || await ask("state");
     if (!now || now.ok === false) return;
+    const at = now.lastPack ? now.lastPack.at : 0;
+    if (at !== shownPack) {
+      shownPack = at;
+      if (at) packActions(at).then((box) => fill(actions, box));
+      else if (await labActive("openNext")) fill(actions, h("button", { className: "act", on: { click: () => ask("panel", { action: "openNext" }) } }, "Ouvrir un paquet"));
+    }
     fill(live, now.lastPack ? pullsBox(now.lastPack, now) : lastPack(now.pulls && now.pulls.last), todayRates(now.pulls && now.pulls.today),
       pullsRecap(now.pulls) || h("p", { className: "muted" }, "Aucun paquet ouvert noté pour l'instant."), clickStatus(now));
   };
@@ -1210,6 +1270,7 @@ async function packsView() {
   const timer = setInterval(() => (live.isConnected ? refresh() : clearInterval(timer)), 2e3);
   return [
     live,
+    actions,
     WME.labOn(state.labs, "discardOnOpen") ? discardSettings(state.autoDiscard || {}) : null,
   ];
 }

@@ -17,7 +17,7 @@ Uniquement sur wiki-masters.com, avec ta session déjà ouverte sur le site :
 
 ## Ce qu'elle fait sur le site
 
-Par défaut, rien : elle ne fait que lire. Deux options, coupées par défaut, écrivent sur ton compte, comme les boutons du site : retirer de ta liste de souhaits les cartes que tu possèdes (onglet Souhaits) et poser des étiquettes sur ta collection (onglet Collection : thèmes, « Doublon », « GIF », et création des étiquettes qui manquent).
+Par défaut, rien : elle ne fait que lire. Dans l'onglet Paquets, l'étoile et la liste d'étiquettes écrivent sur ton compte quand tu cliques, comme les boutons du site. Deux options, coupées par défaut, écrivent sur ton compte, comme les boutons du site : retirer de ta liste de souhaits les cartes que tu possèdes (onglet Souhaits) et poser des étiquettes sur ta collection (onglet Collection : thèmes, « Doublon », « GIF », et création des étiquettes qui manquent).
 
 Les fonctions qui agissent sur ton compte (ouverture auto des paquets, défausse, mise en vente, vente automatique) sont des fonctions avancées, coupées par défaut : chacune s'active par sa case dans les Réglages, après un avertissement accepté. La défausse et la mise en vente depuis le panneau demandent en plus une confirmation à chaque fois ; elles utilisent les mêmes requêtes que les boutons du site. La vente automatique met aux enchères, sans confirmation, les cartes de sa liste d'attente et, si tu actives une règle de vente (après confirmation), celles qui y répondent.
 
