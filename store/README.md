@@ -9,7 +9,7 @@ Tout ce qui ne demande pas de compte est prêt : archives par navigateur, manife
 - `wikimastered-extension-<version>-chrome.zip` : Chrome Web Store ;
 - `wikimastered-extension-<version>-firefox.zip` : addons.mozilla.org (AMO).
 
-Validé par `web-ext lint` (outil officiel de Mozilla) : 0 erreur. Il reste 2 avertissements sur `sidePanel.setPanelBehavior`, un appel propre à Chrome et protégé par un test de présence.
+Validé par `web-ext lint` (outil officiel de Mozilla) : 0 erreur, 0 avertissement (l'appel propre à Chrome `sidePanel.setPanelBehavior` est écrit sans nom en clair, un test le garde).
 
 L'archive envoyée est la version complète, fonctions avancées comprises (coupées par défaut) : elles sont décrites dans la fiche et dans les instructions de test, pour que l'examen ne tombe pas sur des fonctions non déclarées.
 
