@@ -955,7 +955,7 @@ async function filtersView() {
   const range = h("span", { hidden: c.price !== "range" }, " ", min, " et ", max, " WB");
 
   // Source : ma collection ou celle d'un ami (liste de mes amis sur le site), lue par la route de son profil.
-  const source = h("select", {}, h("option", { value: "me" }, "Ma collection"));
+  const source = h("select", {}, h("option", { value: "me" }, "Ma collection"), h("option", { value: "*" }, "Tous mes amis"));
   const friendStatus = h("span", { className: "muted" });
   const readButton = h("button", { className: "act small" }, "Lire sa collection");
   const friendBox = h("div", { className: "box", hidden: c.source === "me" },
@@ -969,7 +969,7 @@ async function filtersView() {
   const offerLines = (title, list, total) => [h("h4", {}, `${title} : ≈ ${wb(total)} WB`),
     h("table", {}, ...list.map((i) => h("tr", {}, h("td", {}, i.title, " ", rar(i.rarity), i.wanted ? h("span", { className: "muted" }, " (il ou elle la cherche)") : null),
       h("td", { className: "num" }, wb(i.price)))))];
-  friendBox.append(h("div", {},
+  const offerBox = h("div", {},
     h("h4", {}, "Échange équilibré", info("Tu reçois ses cartes de ta liste de souhaits, tu donnes des exemplaires en trop de valeur proche. " +
       "Avec son profil d'intérêt, ce qu'il ou elle cherche passe d'abord. Prix fiables seulement. Rien n'est envoyé : compose l'offre sur le site.")),
     theirCode,
@@ -989,7 +989,8 @@ async function filtersView() {
       await navigator.clipboard.writeText(reply.code);
       button.textContent = "Profil copié";
     } } }, "Copier mon profil"),
-    offerResult));
+    offerResult);
+  friendBox.append(offerBox);
 
   // Étiquettes de la collection choisie, dans un menu déroulant : toutes celles choisies sont exigées (« Lieu » et
   // « Religion » : temples, églises…). « Sans étiquette » exclut les autres.
@@ -1012,6 +1013,7 @@ async function filtersView() {
       chosen.length > 1 ? h("p", { className: "muted" }, "Une carte doit les avoir toutes.") : null);
   };
   const loadTags = async () => {
+    if (c.source === "*") return fill(tagBox, h("p", { className: "muted" }, "Étiquettes : à filtrer chez un seul ami."));
     fill(tagBox, h("p", { className: "muted" }, "Étiquettes : lecture…"));
     const reply = await ask("panel", { action: "tags", source: c.source });
     if (!reply.ok || reply.tagsError) return fill(tagBox, h("p", { className: "muted" }, `Étiquettes : ${reply.error || reply.tagsError}`));
@@ -1032,12 +1034,44 @@ async function filtersView() {
       else clearInterval(following);
     }, 1500);
   };
+  // « Tous mes amis » : les collections lues l'une après l'autre, en tâche de fond.
+  const stopButton = h("button", { className: "act small", hidden: true, on: { click: () => ask("panel", { action: "friendReadAllStop" }) } }, "Arrêter");
+  friendBox.append(stopButton);
+  const showAll = (st) => {
+    const a = st.ok && st.all;
+    if (a && a.running) friendStatus.textContent = ` ${a.done} / ${a.total} amis lus${a.current ? ` (${a.current}…)` : ""}.`;
+    else friendStatus.textContent = ` ${st.ok ? fr(st.known.length) : 0} collection(s) d'ami lue(s)${a && a.errors.length ? ` · ${a.errors.join(" · ")}` : ""}.`;
+    stopButton.hidden = !(a && a.running);
+    return a && a.running;
+  };
+  const followAll = () => {
+    clearInterval(following);
+    following = setInterval(async () => {
+      if (!friendStatus.isConnected) return clearInterval(following);
+      if (!showAll(await ask("panel", { action: "friendStatus" }))) { clearInterval(following); readButton.disabled = false; run(); }
+    }, 1500);
+  };
+  const syncSource = (st) => {
+    const all = c.source === "*";
+    friendBox.hidden = c.source === "me";
+    offerBox.hidden = all;
+    readButton.textContent = all ? "Lire tous les amis" : "Lire sa collection";
+    if (all) { if (showAll(st)) { readButton.disabled = true; followAll(); } } else stopButton.hidden = true;
+  };
   const showKnown = (st) => {
     const known = st.ok && st.known.find((k) => k.pseudo.toLowerCase() === String(c.source).toLowerCase());
     friendStatus.textContent = known ? ` ${fr(known.copies)} exemplaire(s) lus il y a ${WME.ago(Date.now() - known.at)} (${known.rarities.join(", ")}).` : " pas encore lue.";
   };
   readButton.addEventListener("click", async () => {
     if (c.source === "me") return;
+    if (c.source === "*") {
+      readButton.disabled = true;
+      const started = await ask("panel", { action: "friendReadAll", rarities: c.friendRarities });
+      if (!started.ok) { readButton.disabled = false; friendStatus.textContent = ` ${started.error}`; return; }
+      friendStatus.textContent = " lecture des amis…";
+      followAll();
+      return;
+    }
     readButton.disabled = true;
     friendStatus.textContent = " lecture…";
     follow();
@@ -1052,9 +1086,9 @@ async function filtersView() {
   source.addEventListener("change", async () => {
     c.source = source.value;
     c.tags = [];
-    friendBox.hidden = c.source === "me";
     const st = await ask("panel", { action: "friendStatus" });
-    if (st.ok && st.reading) { friendStatus.textContent = ` lecture de ${st.reading.pseudo} en cours…`; follow(); } else if (c.source !== "me") showKnown(st);
+    syncSource(st);
+    if (c.source !== "*" && st.ok && st.reading) { friendStatus.textContent = ` lecture de ${st.reading.pseudo} en cours…`; follow(); } else if (c.source !== "me" && c.source !== "*") showKnown(st);
     loadTags();
   });
   Promise.all([ask("panel", { action: "friends" }), visitedProfile(), ask("panel", { action: "friendStatus" })]).then(([reply, visited, st]) => {
@@ -1063,10 +1097,10 @@ async function filtersView() {
     // Sur le profil d'un ami : sa collection d'office (une fois par visite du profil).
     const friend = reply.names.find((n) => n.toLowerCase() === visited.toLowerCase());
     if (friend && c.lastVisited !== friend) [c.source, c.lastVisited] = [friend, friend];
-    if (c.source !== "me" && !reply.names.includes(c.source)) c.source = "me";
+    if (c.source !== "me" && c.source !== "*" && !reply.names.includes(c.source)) c.source = "me";
     source.value = c.source;
-    friendBox.hidden = c.source === "me";
-    if (st.ok && st.reading) { friendStatus.textContent = ` lecture de ${st.reading.pseudo} en cours…`; follow(); } else if (c.source !== "me") showKnown(st);
+    syncSource(st);
+    if (c.source !== "*" && st.ok && st.reading) { friendStatus.textContent = ` lecture de ${st.reading.pseudo} en cours…`; follow(); } else if (c.source !== "me" && c.source !== "*") showKnown(st);
     loadTags();
   });
 
@@ -1139,7 +1173,7 @@ async function filtersView() {
       drawBar();
     } } }) : null);
     fill(results,
-      reply.source && h("p", { className: "muted" }, `Collection de ${reply.source}`),
+      reply.source && h("p", { className: "muted" }, reply.all ? `Tous mes amis : ${reply.source}` : `Collection de ${reply.source}`),
       h("p", {}, `${fr(reply.count)} carte(s)${reply.count > reply.items.length ? ` (les ${fr(reply.items.length)} premières : menu « Afficher » pour plus)` : ""}`,
         info("« ? » : prix pas encore lu (onglet Collection pour lire les prix manquants). 🔒 : favori, que le site ne laisse ni vendre ni échanger." +
           (canSell ? "\n« Vendre » : un exemplaire de cette rareté qui n'est ni favori ni shiny." : "") +
@@ -1150,7 +1184,8 @@ async function filtersView() {
         ...reply.items.map((i) => {
           const cell = h("td", {});
           const row = h("tr", {},
-            h("td", {}, tick(i), " ", i.title, i.variants.length > 1 || i.copies > 1 ? h("div", { className: "muted" }, variants(i)) : null),
+            h("td", {}, tick(i), " ", i.title, !i.owners && (i.variants.length > 1 || i.copies > 1) ? h("div", { className: "muted" }, variants(i)) : null,
+              i.owners ? h("div", { className: "muted" }, `chez ${i.owners.map((o) => `${o.pseudo}${o.copies > 1 ? ` ×${o.copies}` : ""}${o.starred ? " 🔒" : ""}`).join(", ")}`) : null),
             h("td", {}, rar(i.rarity, i.shiny), i.starred ? " 🔒" : "", i.unsure ? h("span", { className: "muted", title: "Le site ne dit pas si c'est un favori" }, " favori ?") : ""),
             h("td", { className: "num" }, i.copies === null ? "—" : fr(i.copies)), h("td", { className: "num" }, label(i)),
             i.advice ? h("td", { title: i.advice.why }, ADVICE[i.advice.action], h("div", { className: "muted" }, i.advice.why)) : null, mine ? cell : null);

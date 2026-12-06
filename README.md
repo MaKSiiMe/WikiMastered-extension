@@ -77,6 +77,7 @@ Firefox oublie une extension temporaire à sa fermeture : il faut la recharger �
     - jamais vendues dans leur rareté, ou vendues dans une tranche de prix ;
     - étiquettes, de ta collection ou de celle de l'ami, choisies dans un menu : toutes celles choisies (« Lieu » et « Religion » : temples, églises…), ou sans étiquette ;
     - pour un ami : seulement les cartes que tu n'as pas.
+    - **Tous mes amis** : la source « Tous mes amis » lit leurs collections l'une après l'autre (une page par seconde, en tâche de fond, bouton Arrêter ; un ami lu depuis moins de 12 h est sauté), puis filtre dans toutes ; chaque carte indique chez qui elle est. Les étiquettes se filtrent chez un seul ami (elles diffèrent d'un joueur à l'autre).
 
     Pour un ami, « Dans ma liste de souhaits » ne lit pas sa collection : l'extension part de tes souhaits et demande au catalogue du site (filtre « Ma liste de souhaits », qui dit aussi quels amis ont chaque carte) lesquels il possède, en quelques secondes quelle que soit la taille de sa collection. Si sa collection a été lue, elle dit en plus quels exemplaires sont des favoris.
 
