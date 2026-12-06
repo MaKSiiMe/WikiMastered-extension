@@ -89,7 +89,7 @@ chrome.runtime.onMessage.addListener((message) => {
 // coche une alerte : sans elle, chrome.notifications n'existe pas. L'identifiant porte la page à ouvrir au clic.
 function openFromNotification(id) {
   const path = String(id).split("|")[1] || "";
-  if (!/^\/marketplace\/[\w-]+$/.test(path)) return;
+  if (!/^\/(?:marketplace\/[\w-]+|pulls)$/.test(path)) return;
   const url = `https://www.wiki-masters.com${path}`;
   chrome.notifications.clear(id);
   chrome.tabs.query({ url: ["https://www.wiki-masters.com/*", "https://wiki-masters.com/*"] }).then(async ([tab]) => {

@@ -668,3 +668,40 @@ test("sniper : sous la cote, prix fiable, ni shiny ni mes ventes ni enchère fin
   assert.deepEqual(found.deals.map((d) => [d.id, d.pct, d.leading]), [["b", 80, true], ["a", 50, false]]);
   assert.deepEqual(found.unknown, ["u"]);
 });
+
+test("règles de paquet : un mot en début de mot, sans accent ni casse, et la rareté", () => {
+  const [rule] = WME.cleanPackRules([{ words: "Football, Équipe", rarities: ["sr", "ur", "x"], tag: " Sport ", star: true }]);
+  assert.deepEqual([rule.words, rule.rarities, rule.tag, rule.star, rule.notify], [["Football", "Équipe"], ["SR", "UR"], "Sport", true, false]);
+  const m = (title, rarity) => WME.packRuleMatches(rule, { title, rarity });
+  assert.equal(m("Équipe de France de football", "SR"), true);
+  assert.equal(m("Footballeur", "UR"), true); // début de mot
+  assert.equal(m("Hors-jeu (football)", "SR"), true);
+  assert.equal(m("Football", "C"), false); // mauvaise rareté
+  assert.equal(m("Mozart", "SR"), false); // le mot doit commencer un mot
+  assert.equal(m("Théâtre", "SR"), false);
+  assert.equal(WME.packRuleMatches({ words: [], rarities: [] }, { title: "x", rarity: "C" }), false);
+});
+
+test("règles de paquet : une règle sans critère ou sans action est écartée, 20 règles au plus", () => {
+  assert.deepEqual(WME.cleanPackRules([{ words: "", rarities: [], star: true }, { words: "a", tag: "", star: false, notify: false }, null, "x"]), []);
+  assert.equal(WME.cleanPackRules(Array.from({ length: 30 }, (_, i) => ({ words: `m${i}`, star: true }))).length, 20);
+  assert.deepEqual(WME.cleanPackRules("pas une liste"), []);
+});
+
+test("règles de paquet : le plan ne repose pas ce qui est déjà posé et compte chaque carte une fois", () => {
+  const rules = WME.cleanPackRules([
+    { words: "paris", tag: "Lieu", star: true },
+    { rarities: ["UR", "L"], notify: true },
+    { words: "paris", tag: "lieu" }, // même étiquette (casse) : une seule pose
+  ]);
+  const cards = [
+    { copy: "1", title: "Paris", rarity: "C", starred: false, tags: [] },
+    { copy: "2", title: "Paris Saint-Germain", rarity: "UR", starred: true, tags: ["Lieu"] }, // déjà favori et étiquetée
+    { copy: "3", title: "Mozart", rarity: "L", shiny: true },
+    { copy: "4", title: "Autre", rarity: "R" },
+  ];
+  const plan = WME.packRulePlan(rules, cards);
+  assert.deepEqual(plan.star, ["1"]);
+  assert.deepEqual(plan.tags, { Lieu: ["1"] });
+  assert.deepEqual(plan.notify.map((n) => n.copy), ["2", "3"]);
+});

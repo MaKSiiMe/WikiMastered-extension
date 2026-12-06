@@ -1326,7 +1326,74 @@ async function packsView() {
     live,
     actions,
     WME.labOn(state.labs, "discardOnOpen") ? discardSettings(state.autoDiscard || {}) : null,
+    packRulesBox(state),
   ];
+}
+
+// Règles des paquets (src/content.js, packRulesRun) : à chaque paquet ouvert, une carte dont le titre contient un mot ou
+// qui a une rareté reçoit une étiquette, devient favorite, ou fait sonner une notification. « Appliquer » fait la même
+// chose sur toute la collection. Chaque changement est enregistré tout de suite ; ce ne sont pas des fonctions avancées.
+function packRulesBox(state) {
+  const rules = (state.packRules || []).map((r) => ({ ...r, words: (r.words || []).join(", ") }));
+  const save = () => ask("packRules", { rules });
+  const list = h("div", {});
+  const result = h("div", {});
+  const draw = () => fill(list, ...rules.map((rule, i) => {
+    const check = (key, label, onChange) => h("label", { className: "inline" }, h("input", { type: "checkbox", checked: Boolean(rule[key]), on: { change: onChange || ((e) => { rule[key] = e.target.checked; save(); }) } }), ` ${label}`);
+    return h("div", { className: "box" },
+      h("div", {}, h("input", { type: "text", value: rule.words, placeholder: "mots du titre : paris, football…", className: "wide",
+        on: { change: (e) => { rule.words = e.target.value; save(); } } })),
+      h("div", {}, h("span", { className: "muted" }, "Raretés : "), ...RARITY_CODES.map((code) => h("label", { className: "inline" },
+        h("input", { type: "checkbox", checked: (rule.rarities || []).includes(code), on: { change: (e) => {
+          rule.rarities = e.target.checked ? [...(rule.rarities || []), code] : (rule.rarities || []).filter((x) => x !== code);
+          save();
+        } } }), " ", rar(code)))),
+      h("div", {}, h("label", {}, "Étiquette ", h("input", { type: "text", value: rule.tag || "", placeholder: "aucune", className: "wide-small",
+        on: { change: (e) => { rule.tag = e.target.value; save(); } } })), " ", check("star", "★ Favori"),
+      " ", check("notify", "🔔 Notifier", async (e) => {
+        const input = e.target;
+        if (input.checked && !await chrome.permissions.request({ permissions: ["notifications"] }).catch(() => false)) { input.checked = false; return; }
+        rule.notify = input.checked;
+        save();
+      }), " ", h("button", { className: "act small", title: "Supprimer cette règle", on: { click: () => { rules.splice(i, 1); save(); draw(); } } }, "×")));
+  }));
+  draw();
+  const poll = async (button) => {
+    for (;;) {
+      const r = await ask("panel", { action: "packRulesStatus" });
+      const job = r.ok && r.job;
+      if (!job) return;
+      fill(result, h("p", { className: job.error ? "error" : "muted" }, job.error ? `${job.phase} : ${job.error}`
+        : `${job.phase} : ${fr(job.done)} / ${fr(job.total)}${job.running ? "" : ` (favoris : ${fr(job.starred)}, étiquettes : ${fr(job.tagged)})`}`));
+      if (!job.running) { button.disabled = false; return; }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  };
+  const previewButton = h("button", { className: "act", on: { click: async () => {
+    const r = await ask("panel", { action: "packRulesPreview" });
+    if (!r.ok) { fill(result, h("p", { className: "error" }, r.error)); return; }
+    const names = Object.entries(r.tags);
+    fill(result, h("p", {}, r.star || names.length ? `Sur ta collection, favoris à poser : ${fr(r.star)}${names.map(([n, c]) => `, « ${n} » : ${fr(c)}`).join("")}.`
+      : "Ta collection suit déjà les règles."), r.sample.length ? h("p", { className: "muted" }, `Par exemple : ${r.sample.join(", ")}…`) : null);
+  } } }, "Voir sur ma collection");
+  const applyButton = h("button", { className: "act primary", on: { click: async () => {
+    if (!await dialog({ title: "Appliquer les règles à toute ta collection ?", lines: ["Les favoris et les étiquettes sont posés par lots, sans rien retirer. Le travail continue panneau fermé."], ok: "Appliquer" })) return;
+    applyButton.disabled = true;
+    const r = await ask("panel", { action: "packRulesApply" });
+    if (!r.ok) { applyButton.disabled = false; fill(result, h("p", { className: "error" }, r.error)); return; }
+    poll(applyButton);
+  } } }, "Appliquer à ma collection");
+  poll(applyButton);
+  return h("div", { className: "box" },
+    h("h3", {}, "Règles des paquets", info("À chaque paquet ouvert, à la main ou en auto : une carte dont le titre commence par l'un des mots (accents et majuscules " +
+      "ignorés) ET qui a l'une des raretés cochées reçoit l'étiquette, devient favorite et/ou fait sonner une notification. Un critère vide ne compte pas ; " +
+      "une règle sans mot ni rareté, ou sans action, est ignorée. Une carte à mettre en favori n'est pas défaussée par la défausse automatique. " +
+      "La notification ne sonne que pour un paquet ouvert en auto, ou quand l'onglet est caché.")),
+    list,
+    h("div", { className: "row" }, h("button", { className: "act", on: { click: () => { rules.push({ id: `r${Date.now()}`, words: "", rarities: [], tag: "", star: false, notify: false }); draw(); } } }, "+ Règle"),
+      " ", previewButton, " ", applyButton),
+    state.ruleError ? h("p", { className: "warn" }, `Dernière pose à l'ouverture : ${state.ruleError}`) : null,
+    result);
 }
 
 // Défausse automatique à l'ouverture d'un paquet (src/content.js, autoDiscard) : fonction avancée, active
