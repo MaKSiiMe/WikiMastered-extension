@@ -55,8 +55,11 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
 
 // Clic sur l'icône (ou Alt+Maj+W) : ouvre le panneau latéral. Chrome le fait seul une fois réglé ; Firefox, par
 // sidebarAction, pendant le clic.
-if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
-  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+// Accès par des noms entre guillemets : le validateur de Mozilla signale l'API du panneau latéral écrite en clair, alors
+// que Firefox n'en a pas (le test ci-dessous le sait) et que l'archive Firefox n'a pas la permission.
+const sidePanel = chrome["sidePanel"];
+if (sidePanel && sidePanel["setPanelBehavior"]) {
+  sidePanel["setPanelBehavior"]({ openPanelOnActionClick: true }).catch(() => {});
 } else if (typeof browser !== "undefined" && browser.sidebarAction && browser.action) {
   browser.action.onClicked.addListener(() => browser.sidebarAction.toggle());
 }

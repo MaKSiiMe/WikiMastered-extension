@@ -87,23 +87,38 @@ const dateTime = (at) => new Date(at).toLocaleString("fr-FR", { dateStyle: "shor
 // Les étiquettes se font dans la mémoire d'un onglet (aperçu, puis pose) : toujours le même tant qu'il est ouvert.
 let tagTab = null;
 
-async function siteTab(prefer) {
+// Les onglets du site, dans l'ordre où les essayer : le préféré, l'onglet actif, puis les autres.
+async function siteTabs(prefer) {
   const tabs = await chrome.tabs.query({ url: ["https://www.wiki-masters.com/*", "https://wiki-masters.com/*"] });
   const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-  return tabs.find((t) => t.id === prefer) || tabs.find((t) => active && t.id === active.id) || tabs[0] || null;
+  const first = tabs.find((t) => t.id === prefer) || tabs.find((t) => active && t.id === active.id) || null;
+  return first ? [first, ...tabs.filter((t) => t !== first)] : tabs;
 }
+const siteTab = async (prefer) => (await siteTabs(prefer))[0] || null;
 
-// Message au content script : { type, … } -> sa réponse, ou { ok: false, error }.
+// Message au content script : { type, … } -> sa réponse, ou { ok: false, error }. Un onglet qui ne répond pas (ouvert
+// avant une mise à jour, en cours de chargement, endormi) ne ferme pas la porte : on essaie les autres onglets du site,
+// puis une dernière fois le premier, après un court répit. Une action d'étiquettes reste sur son onglet (mémoire).
 async function ask(type, extra) {
   const action = String((extra && extra.action) || "");
-  const tab = await siteTab(/^tag(Run|Apply|Status)$/.test(action) ? tagTab : null);
-  if (!tab) return { ok: false, error: "Ouvre une page de wiki-masters.com : le panneau passe par elle." };
-  if (action === "tagRun") tagTab = tab.id;
-  try {
-    return (await chrome.tabs.sendMessage(tab.id, { type, ...extra })) || { ok: false, error: "Pas de réponse : recharge la page du site." };
-  } catch (_) {
-    return { ok: false, error: "Recharge la page du site (ouverte avant l'installation ou la mise à jour de l'extension)." };
+  const sticky = /^tag(Run|Apply|Status)$/.test(action);
+  const tabs = await siteTabs(sticky ? tagTab : null);
+  if (!tabs.length) return { ok: false, error: "Ouvre une page de wiki-masters.com : le panneau passe par elle." };
+  if (action === "tagRun") tagTab = tabs[0].id;
+  const tries = sticky ? [tabs[0], tabs[0]] : [...tabs, tabs[0]];
+  let silent = false;
+  for (const [i, tab] of tries.entries()) {
+    if (i === tries.length - 1) await new Promise((resolve) => setTimeout(resolve, 600));
+    try {
+      const reply = await chrome.tabs.sendMessage(tab.id, { type, ...extra });
+      if (reply) return reply;
+      silent = true;
+    } catch (_) {
+      // pas de content script dans cet onglet : suivant
+    }
   }
+  return { ok: false, error: silent ? "Pas de réponse : recharge la page du site."
+    : "Recharge la page du site (ouverte avant l'installation ou la mise à jour de l'extension)." };
 }
 
 // Fonctions avancées (src/lib.js, LABS) : cochées une à une. Lu dans le stockage, pas
