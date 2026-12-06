@@ -5,6 +5,7 @@
   "description": "Wiki Masters : prix moyen des cartes, bilan des échanges, collection, filtres, souhaits et enchères chiffrés.",
   "permissions": [
     "storage",
+    "unlimitedStorage",
     "sidePanel"
   ],
   "optional_permissions": [

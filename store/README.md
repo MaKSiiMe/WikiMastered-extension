@@ -38,6 +38,7 @@ Justification des droits :
 | Droit | À coller |
 |---|---|
 | `storage` | Garder sur l'ordinateur les prix lus, la collection, les réglages, le récap des paquets et le bilan des enchères, pour ne pas relire le site à chaque page. |
+| `unlimitedStorage` | La quota de stockage local (10 Mo) est dépassée par une grosse collection (26 000 cartes : exemplaires, titres, notes, prix et étiquettes). Rien ne quitte l'ordinateur. |
 | `notifications` (facultative) | Les alertes que le joueur coche : enchère dépassée ou bientôt finie, carte souhaitée en vente. |
 | `sidePanel` | Le panneau latéral de l'extension : page ouverte, collection, filtres, souhaits, enchères, paquets, réglages. |
 | Hôtes `wiki-masters.com` | Lire les cartes affichées et leurs prix sur le site, y poser les badges de prix, et lire la collection du joueur comme le site lui-même. |
