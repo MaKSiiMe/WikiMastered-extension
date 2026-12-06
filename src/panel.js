@@ -1862,7 +1862,29 @@ async function settingsView() {
     h("h3", {}, "Données gardées par l'extension"),
     await dataSection(),
     ...(await sharedSection()),
+    ...feedbackSection(),
   ];
+}
+
+// Un retour au développeur, sans quitter l'extension. Il ne part que sur le clic « Envoyer » : le texte, le contact (facultatif),
+// la version et le navigateur, rien de ton compte ni de tes données.
+function feedbackSection() {
+  const text = h("textarea", { rows: 4, maxLength: 2000, placeholder: "Une idée, un bug, une question…", className: "wide" });
+  const contact = h("input", { type: "text", maxLength: 200, placeholder: "Pour te répondre : pseudo ou e-mail (facultatif)", autocomplete: "off", className: "wide" });
+  const status = h("p", { className: "muted" });
+  const send = h("button", { className: "act", on: { click: async () => {
+    if (text.value.trim().length < 3) { status.className = "warn"; status.textContent = "Écris au moins quelques mots."; return; }
+    send.disabled = true;
+    status.className = "muted";
+    status.textContent = "Envoi…";
+    const reply = await chrome.runtime.sendMessage({ type: "feedback-send", message: text.value, contact: contact.value }).catch((e) => ({ error: e.message }));
+    send.disabled = false;
+    if (reply && reply.ok) { text.value = ""; status.className = "good"; status.textContent = "Merci, c'est envoyé."; }
+    else { status.className = "error"; status.textContent = `Pas envoyé : ${(reply && reply.error) || "pas de réponse"}. Ton texte est gardé, réessaie.`; }
+  } } }, "Envoyer");
+  return [h("h3", {}, "Un retour ?", info("Ton message part au développeur, sur ton clic seulement, avec la version de l'extension et ton navigateur. " +
+    "Rien de ton compte ni de ta collection. Le contact sert uniquement à te répondre. Les retours sont effacés après 6 mois.")),
+  text, contact, send, status];
 }
 
 // ------------------------------------------------------------------ Fonctionnalités : tout ce que l'extension sait

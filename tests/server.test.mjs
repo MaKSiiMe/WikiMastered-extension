@@ -1,7 +1,7 @@
 // Règles du cache partagé (server/src/logic.js) : `npm test`, sans Cloudflare.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanItem, day, MAX_IDS, parseIds, parseMaxAge, parseSince, participant } from "../server/src/logic.js";
+import { cleanFeedback, cleanItem, day, MAX_IDS, parseIds, parseMaxAge, parseSince, participant } from "../server/src/logic.js";
 
 test("ids : valides, sans doublon, au plus 100", () => {
   assert.deepEqual(parseIds("a1, b-2,a1,,../x,c_3"), ["a1", "b-2", "c_3"]);
@@ -83,4 +83,14 @@ test("ventes shiny : prix entier, rareté connue, date plausible ; dépôt au je
   const env = { TOKENS: '{"s3cr3t":"bot"}', DB: { prepare: () => statement, batch: async () => [] } };
   assert.equal((await worker.fetch(new Request("https://x.test/v1/shiny?since=0"), env)).status, 200);
   assert.equal((await worker.fetch(new Request("https://x.test/v1/shiny", { method: "POST", body: "{}" }), env)).status, 401);
+});
+
+test("un retour : texte nettoyé et tronqué, version et navigateur contrôlés, rien d'autre", () => {
+  const ok = cleanFeedback({ message: "  Super outil\u0000 !  ", contact: "moi@example.org", version: "1.5.0", browser: "firefox", pseudo: "ignoré" });
+  assert.deepEqual(ok, { message: "Super outil !", contact: "moi@example.org", version: "1.5.0", browser: "firefox" });
+  assert.equal(cleanFeedback({ message: "ab" }), null);
+  assert.equal(cleanFeedback(null), null);
+  assert.equal(cleanFeedback({ message: "x".repeat(5000) }).message.length, 2000);
+  const odd = cleanFeedback({ message: "abc", version: "<script>", browser: "evil" });
+  assert.deepEqual([odd.version, odd.browser, odd.contact], ["", "autre", ""]);
 });

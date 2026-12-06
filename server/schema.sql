@@ -27,3 +27,14 @@ CREATE TABLE IF NOT EXISTS shiny_sales (
   added_by TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_shiny_added ON shiny_sales (added_at);
+
+-- Retours écrits par les joueurs dans l'extension (Réglages, « Un retour ? ») : leur texte, un contact facultatif, la version.
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,        -- envoi (ms)
+  message TEXT NOT NULL,
+  contact TEXT NOT NULL,      -- facultatif, donné par le joueur
+  version TEXT NOT NULL,      -- version de l'extension
+  browser TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_at ON feedback (at);

@@ -74,3 +74,21 @@ export function parseSince(raw, now) {
 
 /** Jour UTC « 2026-11-24 », pour les compteurs. */
 export const day = (now) => new Date(now).toISOString().slice(0, 10);
+
+export const FEEDBACK_KEEP_DAYS = 180;  // retours gardés 6 mois
+export const MAX_FEEDBACK = 2000;       // caractères du message
+export const MAX_FEEDBACK_PER_HOUR = 30; // plafond global : un retour est rare, un flot est du bruit
+
+/**
+ * Retour envoyé depuis l'extension : { message, contact?, version?, browser? }.
+ * -> { message, contact, version, browser } nettoyés (texte seul, tronqué), ou null si le message est vide.
+ * Aucune donnée du compte : seulement ce que le joueur a écrit, la version de l'extension et le navigateur.
+ */
+export function cleanFeedback(item) {
+  if (!item || typeof item !== "object") return null;
+  const text = (value, max) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, max);
+  const message = text(item.message, MAX_FEEDBACK);
+  if (message.length < 3) return null;
+  const browser = ["chrome", "firefox", "autre"].includes(item.browser) ? item.browser : "autre";
+  return { message, contact: text(item.contact, 200), version: /^\d{1,3}(\.\d{1,3}){1,3}$/.test(String(item.version)) ? String(item.version) : "", browser };
+}

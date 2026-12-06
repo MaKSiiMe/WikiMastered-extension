@@ -1,6 +1,6 @@
 # Confidentialité : WikiMastered – Prix des cartes
 
-Dernière mise à jour : 1er décembre 2026 (version 1.4).
+Dernière mise à jour : 6 décembre 2026 (version 1.5).
 
 WikiMastered est une extension de navigateur non officielle pour le jeu [Wiki Masters](https://www.wiki-masters.com/). Elle n'est ni développée ni approuvée par Wiki Masters.
 
@@ -25,13 +25,14 @@ Les fonctions qui agissent sur ton compte (ouverture auto des paquets, défausse
 
 ## Ce qu'elle garde
 
-Tout est gardé dans le stockage de l'extension, sur ton ordinateur (`chrome.storage.local`) : prix, collection, réglages, récap des paquets. Rien n'est envoyé au développeur. Le panneau « Réglages » montre la taille de chaque donnée, permet de la vider et d'en faire une sauvegarde.
+Tout est gardé dans le stockage de l'extension, sur ton ordinateur (`chrome.storage.local`) : prix, collection, réglages, récap des paquets. Rien n'est envoyé au développeur, sauf le retour que tu choisis d'écrire (voir plus bas). Le panneau « Réglages » montre la taille de chaque donnée, permet de la vider et d'en faire une sauvegarde.
 
 Le jeton de session du site n'est jamais enregistré par l'extension : il est lu dans le cookie du site au moment d'une lecture, et envoyé seulement à la base de données du site.
 
 ## Ce qu'elle envoie ailleurs (prix partagés, et deux options coupées par défaut)
 
 - **Prix partagés** (actifs par défaut, sauf sur Firefox où il faut cocher la case ; désactivables dans Réglages, Fonctionnalités) : l'extension demande à un serveur commun, géré par le développeur, les historiques de prix des cartes affichées, de ta collection et de tes souhaits, par leur identifiant. Le serveur reçoit donc ces identifiants et ton adresse IP, qui sert à limiter le débit et n'est pas enregistrée. Aucun pseudo ni cookie n'est envoyé. Avec un jeton (donné à quelques participants), l'extension dépose aussi les historiques de prix qu'elle lit. Le serveur garde les prix 30 jours au plus. L'extension y lit aussi les ventes shiny (carte, prix, date, sans vendeur ni acheteur), gardées 180 jours.
+- **Un retour au développeur** (Réglages, « Un retour ? ») : uniquement quand tu cliques sur « Envoyer ». Le serveur reçoit le texte que tu as écrit, le contact que tu y as mis (facultatif), la version de l'extension et ton navigateur (Chrome ou Firefox). Rien de ton compte, de ta collection ni de ton pseudo, sauf si tu l'écris. Les retours sont gardés 180 jours au plus, et lus par le développeur seul.
 - **Images Wikipédia** : si tu l'actives, le titre des cartes sans image est envoyé à l'API publique de Wikipédia pour récupérer la vignette de l'article, sans cookie.
 - **Étiquettes de thème et « GIF »** : si tu les actives, le titre des cartes de ta collection est envoyé aux API publiques de Wikipédia et de Wikidata (`query.wikidata.org`) pour connaître le sujet de chaque article, et le nom des fichiers GIF à Wikipédia pour savoir s'ils sont animés, sans cookie ni pseudo.
 - **Trafic Wikipédia** : sur ton clic, le titre de tes cartes L, UR, SR et de tes souhaits est envoyé à l'API publique de statistiques de Wikimedia (`wikimedia.org`), sans cookie ni pseudo.

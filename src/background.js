@@ -10,6 +10,8 @@
 //   { type: "shared-changes", since (ms) }   -> { who, now, items: [[id, read_at]], more }
 //   { type: "shared-shiny", since (ms) }     -> { who, now, items: [[auction, card, rarity, price, ended_at, added_at]], more }
 //   { type: "shared-stats" }                 -> { who, fresh_cards, days }
+//   { type: "feedback-send", message, contact } -> { ok } : le retour écrit par le joueur (Réglages), sur son clic ; marche
+//                                              même si les prix partagés sont coupés
 // En cas d'échec : { error }.
 // Chrome (service worker) charge lib.js ici ; Firefox le charge par le manifeste (background.scripts).
 if (typeof WME === "undefined") importScripts("lib.js");
@@ -51,6 +53,25 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   }
   pending.then(reply);
   return true; // réponse asynchrone
+});
+
+// Retour d'un joueur : seulement son texte, un contact facultatif, la version et le navigateur. Jamais en arrière-plan : le
+// message ne part que sur le clic « Envoyer » du panneau.
+chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+  if (!message || message.type !== "feedback-send") return undefined;
+  const body = JSON.stringify({
+    message: String(message.message || "").slice(0, 2000),
+    contact: String(message.contact || "").slice(0, 200),
+    version: chrome.runtime.getManifest().version,
+    browser: typeof browser !== "undefined" ? "firefox" : "chrome",
+  });
+  fetch(WME.SHARED_URL + "/v1/feedback", { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    .then(async (response) => {
+      const data = await response.json().catch(() => null);
+      reply(response.ok ? { ok: true } : { error: (data && data.error) || `HTTP ${response.status}` });
+    })
+    .catch((error) => reply({ error: String((error && error.message) || error) }));
+  return true;
 });
 
 // Clic sur l'icône (ou Alt+Maj+W) : ouvre le panneau latéral. Chrome le fait seul une fois réglé ; Firefox, par

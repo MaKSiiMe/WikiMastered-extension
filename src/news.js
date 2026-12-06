@@ -7,6 +7,7 @@
 // (message au content script).
 const WME_NEWS = [
   { version: "1.5.0", items: [
+    { text: "Réglages, Un retour ? : une idée, un bug, une question : écris-le au développeur sans quitter l'extension (ça ne part que sur ton clic)." },
     { text: "Paquets : « Règles des paquets » : un mot du titre ou une rareté pose une étiquette, met en favori ou fait sonner une notification (paquet ouvert en auto), à chaque paquet ou sur toute ta collection d'un clic." },
     { text: "Paquets, Enchères : le Q-Score (note sur 100 de l'article) peut borner les règles des paquets et la vente par règle." },
     { text: "Collection, étiquettes automatiques : une requête Wikidata qui échoue (502) est coupée en deux et reprise." },
