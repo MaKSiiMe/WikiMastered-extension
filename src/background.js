@@ -63,7 +63,7 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     message: String(message.message || "").slice(0, 2000),
     contact: String(message.contact || "").slice(0, 200),
     version: chrome.runtime.getManifest().version,
-    browser: typeof browser !== "undefined" ? "firefox" : "chrome",
+    browser: /Firefox\//.test(navigator.userAgent) ? "firefox" : "chrome",
   });
   fetch(WME.SHARED_URL + "/v1/feedback", { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(TIMEOUT_MS) })
     .then(async (response) => {
