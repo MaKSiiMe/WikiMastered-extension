@@ -1046,6 +1046,50 @@
     return s;
   }
 
+  // Lecture de la base du site avec de nouveaux essais : une erreur passagère (réseau, délai du serveur, 429, 5xx) ne doit
+  // pas faire échouer une collection de plusieurs dizaines de pages. Le jeton est relu à chaque essai (le cookie se
+  // renouvelle seul) ; un 401 renouvelle la session une fois. Un refus définitif (400, 403, 404…) n'est pas répété.
+  // -> le JSON de la réponse. label : ce qu'on lit, pour le message d'erreur.
+  const SUPA_RETRY_MS = [1000, 3000, 8000];
+  const SUPA_TIMEOUT_MS = 40e3;
+  async function supaRead(access, query, { label = "Lecture de la base du site", method = "GET", body } = {}) {
+    let renewed = false;
+    for (let attempt = 0; ; attempt++) {
+      let problem = "";
+      let wait = SUPA_RETRY_MS[attempt];
+      try {
+        const { token } = await session(access.base);
+        const response = await fetch(access.base + query, {
+          method, credentials: "omit", signal: AbortSignal.timeout(SUPA_TIMEOUT_MS), body,
+          headers: { apikey: access.apikey, authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
+        });
+        if (response.ok) {
+          const data = await response.json().catch(() => undefined);
+          if (data !== undefined) return data;
+          problem = "réponse illisible";
+        } else if (response.status === 401 && !renewed) {
+          renewed = true;
+          await siteFetch(location.origin + "/api/wikibidous", { credentials: "include" }).catch(() => {});
+          continue;
+        } else {
+          const detail = await response.json().then((d) => String((d && (d.message || d.error)) || "").slice(0, 120)).catch(() => "");
+          if (response.status === 401) throw Object.assign(new Error(`${label} : session expirée, recharge la page du site`), { final: true });
+          if (response.status < 500 && response.status !== 429 && response.status !== 408) {
+            throw Object.assign(new Error(`${label} refusée (HTTP ${response.status}${detail ? `, ${detail}` : ""})`), { final: true });
+          }
+          problem = `HTTP ${response.status}${detail ? `, ${detail}` : ""}`;
+          const retryAfter = Number(response.headers.get("Retry-After")) * 1000;
+          if (retryAfter > 0) wait = Math.min(retryAfter, 30e3);
+        }
+      } catch (error) {
+        if (error && (error.final || /^Session du site/.test(error.message))) throw error;
+        problem = error && error.name === "TimeoutError" ? "le site met trop de temps à répondre" : "pas de réponse du site (réseau ?)";
+      }
+      if (attempt >= SUPA_RETRY_MS.length) throw new Error(`${label} : ${problem}, après ${attempt + 1} essais`);
+      await sleep(wait);
+    }
+  }
+
   let collectionReading = null;
   async function readCollection(force) {
     const cached = await store.get(COLLECTION_KEY, null);
@@ -1053,19 +1097,14 @@
     collectionReading ||= (async () => {
       const access = await store.get(SUPABASE_KEY, null);
       if (!access) throw new Error("Accès à la collection pas encore repéré : recharge une page du site, puis réessaie.");
-      const { token, userId } = await session(access.base);
+      const { userId } = await session(access.base);
       const rows = [];
       const titles = {};
       const ids = new Set();
       for (let page = 0; page < 60; page++) {
         const query = "user_cards?select=id,card_id,count,starred,is_shiny,snapshot_rarity,cards(wikipedia_title,rarity,image_url,hide_image)" +
           `&order=obtained_at.desc,id.asc&limit=1000&offset=${page * 1000}`;
-        const response = await fetch(access.base + query, {
-          credentials: "omit",
-          headers: { apikey: access.apikey, authorization: `Bearer ${token}` },
-        });
-        if (!response.ok) throw new Error(`Lecture de la collection refusée (HTTP ${response.status})`);
-        const batch = await response.json();
+        const batch = await supaRead(access, query, { label: "Lecture de la collection" });
         if (!Array.isArray(batch)) throw new Error("Réponse inattendue de la base du site");
         for (const r of batch) {
           if (!r || !r.card_id || ids.has(r.id)) continue; // ligne décalée par une écriture pendant la lecture
@@ -1087,11 +1126,7 @@
       const cardTags = {};
       let tagsError = "";
       try {
-        const get = async (query) => {
-          const response = await fetch(access.base + query, { credentials: "omit", headers: { apikey: access.apikey, authorization: `Bearer ${token}` } });
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          return response.json();
-        };
+        const get = (query) => supaRead(access, query, { label: "Lecture des étiquettes" });
         for (const t of await get(`tags?select=id,name&user_id=eq.${encodeURIComponent(userId)}`)) if (t && t.id) tags[t.id] = String(t.name || t.id);
         const queue = Object.keys(tags);
         const worker = async () => {
@@ -1181,15 +1216,11 @@
     if (!force && wishCache && Date.now() - wishCache.at < 30 * 60e3) return wishCache.wishes;
     const access = await store.get(SUPABASE_KEY, null);
     if (!access) throw new Error("Accès à la base pas encore repéré : recharge une page du site, puis réessaie.");
-    const { token } = await session(access.base);
     const wishes = [];
     const ids = new Set();
     for (let page = 0; page < 20; page++) {
-      const response = await fetch(`${access.base}wishlist_items?select=card_id,cards(wikipedia_title)&order=card_id.asc&limit=1000&offset=${page * 1000}`, {
-        credentials: "omit", headers: { apikey: access.apikey, authorization: `Bearer ${token}` },
-      });
-      if (!response.ok) throw new Error(`Lecture de la liste de souhaits refusée (HTTP ${response.status})`);
-      const batch = await response.json();
+      const batch = await supaRead(access, `wishlist_items?select=card_id,cards(wikipedia_title)&order=card_id.asc&limit=1000&offset=${page * 1000}`,
+        { label: "Lecture de la liste de souhaits" });
       if (!Array.isArray(batch)) throw new Error("Réponse inattendue de la base du site");
       for (const w of batch) {
         if (!w || !w.card_id || ids.has(w.card_id)) continue;
@@ -1276,7 +1307,7 @@
     const access = await store.get(SUPABASE_KEY, null);
     if (!access) throw new Error("Accès à la collection pas encore repéré : recharge une page du site, puis réessaie.");
     const { token, userId } = await session(access.base);
-    return { base: access.base, userId, headers: { apikey: access.apikey, authorization: `Bearer ${token}` } };
+    return { base: access.base, apikey: access.apikey, userId, headers: { apikey: access.apikey, authorization: `Bearer ${token}` } };
   }
   async function supaWrite(method, query, body, prefer = "return=minimal") {
     const a = await supaAccess();
@@ -1379,9 +1410,7 @@
     return ids;
   };
   async function siteTags(a) {
-    const response = await fetch(`${a.base}tags?select=id,name&user_id=eq.${encodeURIComponent(a.userId)}`, { credentials: "omit", headers: a.headers });
-    if (!response.ok) throw new Error(`Lecture des étiquettes refusée (HTTP ${response.status})`);
-    const list = await response.json();
+    const list = await supaRead(a, `tags?select=id,name&user_id=eq.${encodeURIComponent(a.userId)}`, { label: "Lecture des étiquettes" });
     return Object.fromEntries((Array.isArray(list) ? list : []).filter((t) => t && t.id).map((t) => [t.id, String(t.name || "")]));
   }
 
@@ -1807,12 +1836,7 @@
     if (achievementTitles) return achievementTitles;
     const access = await store.get(SUPABASE_KEY, null);
     if (!access) return {};
-    const { token } = await session(access.base);
-    const response = await fetch(`${access.base}achievements?select=code,title,description`, {
-      credentials: "omit", headers: { apikey: access.apikey, authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) return {};
-    const list = await response.json();
+    const list = await supaRead(access, "achievements?select=code,title,description", { label: "Lecture des succès" }).catch(() => []);
     achievementTitles = Object.fromEntries((Array.isArray(list) ? list : []).filter((a) => a && a.code).map((a) => [a.code, { title: String(a.title || a.code), description: String(a.description || "") }]));
     return achievementTitles;
   }
@@ -2231,13 +2255,8 @@
     await store.set(PACK_READ_KEY, Date.now());
     let packs = null;
     try {
-      const { token } = await session(access.base);
-      const response = await fetch(`${access.base}rpc/get_my_profile`, { method: "POST", credentials: "omit", body: "{}",
-        headers: { apikey: access.apikey, authorization: `Bearer ${token}`, "content-type": "application/json" } });
-      if (response.ok) {
-        const data = await response.json();
-        packs = packStock(Array.isArray(data) ? data[0] : data);
-      }
+      const data = await supaRead(access, "rpc/get_my_profile", { label: "Lecture du profil", method: "POST", body: "{}" });
+      packs = packStock(Array.isArray(data) ? data[0] : data);
     } catch (_) {
       // profil illisible : pas d'alerte
     }
@@ -2273,11 +2292,11 @@
   async function alertWishes(state) {
     const a = await supaAccess();
     if (!state.cursor) state.cursor = new Date().toISOString();
-    const response = await fetch(`${a.base}notifications?select=created_at,data&user_id=eq.${encodeURIComponent(a.userId)}` +
+    const rows = await supaRead(a, `notifications?select=created_at,data&user_id=eq.${encodeURIComponent(a.userId)}` +
       `&type=eq.marketplace_wishlist_listed&created_at=gt.${encodeURIComponent(state.cursor)}&order=created_at.asc&limit=50`,
-      { credentials: "omit", headers: a.headers });
-    if (!response.ok) return;
-    const fresh = wishListings(await response.json());
+      { label: "Lecture des notifications" }).catch(() => null);
+    if (!rows) return;
+    const fresh = wishListings(rows);
     if (fresh.length) state.cursor = fresh[fresh.length - 1].at;
     state.pending = [...(state.pending || []), ...fresh.map((l) => ({ ...l, found: Date.now() }))].slice(-30);
     let reads = 0;
@@ -2429,11 +2448,7 @@
 
   async function claimable() {
     const a = await supaAccess();
-    const get = async (query) => {
-      const response = await fetch(a.base + query, { credentials: "omit", headers: a.headers });
-      if (!response.ok) throw new Error(`Lecture des succès refusée (HTTP ${response.status})`);
-      return response.json();
-    };
+    const get = (query) => supaRead(a, query, { label: "Lecture des succès" });
     const mine = await get(`user_achievements?select=achievement_id&user_id=eq.${encodeURIComponent(a.userId)}&claimed_at=is.null`);
     if (!mine.length) return [];
     const all = new Map((await get("achievements?select=id,title,wikibidous_reward")).map((x) => [x.id, x]));

@@ -59,3 +59,14 @@ test("tous les scripts de src/ se compilent", () => {
     assert.doesNotThrow(() => new vm.Script(fs.readFileSync(path.join(dir, file), "utf8"), { filename: file }), file);
   }
 });
+
+test("l'arrière-plan n'écrit pas l'API sidePanel en clair (le validateur de Mozilla le signale)", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "src", "background.js"), "utf8");
+  assert.doesNotMatch(source, /chrome\.sidePanel/);
+});
+
+test("le content script lit la base du site par supaRead (nouveaux essais), jamais par un fetch direct", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "src", "content.js"), "utf8");
+  const direct = [...source.matchAll(/\bfetch\(\s*(?:`\$\{(?:access|a)\.base\}|(?:access|a)\.base)/g)];
+  assert.equal(direct.length, 2, "seuls supaRead (lectures) et supaWrite (écritures) appellent la base");
+});
