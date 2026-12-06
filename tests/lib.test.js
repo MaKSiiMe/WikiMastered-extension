@@ -705,3 +705,23 @@ test("règles de paquet : le plan ne repose pas ce qui est déjà posé et compt
   assert.deepEqual(plan.tags, { Lieu: ["1"] });
   assert.deepEqual(plan.notify.map((n) => n.copy), ["2", "3"]);
 });
+
+test("Q-Score : lu sur la carte, borne des règles de paquet, note inconnue écartée", () => {
+  const [card] = WME.cardsIn({ cards: [{ id: "1", wikipedia_title: "A", rarity: "R", q_score: "94.24" }, { id: "2", wikipedia_title: "B", rarity: "R" }] });
+  assert.equal(card.q, 94.24);
+  assert.equal("q" in WME.cardsIn({ id: "2", wikipedia_title: "B", rarity: "R" })[0], false);
+  const [rule] = WME.cleanPackRules([{ qMin: "90", qMax: 150, star: true }]);
+  assert.deepEqual([rule.qMin, rule.qMax], [90, 100]);
+  assert.equal(WME.packRuleMatches(rule, { title: "A", rarity: "C", q: 94.24 }), true);
+  assert.equal(WME.packRuleMatches(rule, { title: "A", rarity: "C", q: 89 }), false);
+  assert.equal(WME.packRuleMatches(rule, { title: "A", rarity: "C" }), false); // note inconnue
+  assert.equal(WME.cleanPackRules([{ qMin: "", star: true }]).length, 0); // aucun critère
+});
+
+test("vente par règle : bornes de Q-Score, note inconnue jamais vendue", () => {
+  const rows = [["c1", "a", "C", 2, 0, 0, 1], ["c2", "b", "C", 2, 0, 0, 1], ["c3", "c", "C", 2, 0, 0, 1]];
+  const price = () => ({ state: "price", avg: 10, sure: false });
+  const rule = { rarities: ["C"], maxPrice: 100, keepOne: false, tags: [], qMax: 40, scores: { a: 12, b: 80 } }; // c : note inconnue
+  const found = WME.ruleSales(rows, {}, rule, [], price, {}, 1000).list.map((p) => p.cardId);
+  assert.deepEqual([...new Set(found)], ["a"]);
+});

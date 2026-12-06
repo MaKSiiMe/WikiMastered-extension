@@ -1102,9 +1102,10 @@
       const { userId } = await session(access.base);
       const rows = [];
       const titles = {};
+      const scores = {}; // Q-Score (note sur 100) de chaque carte
       const ids = new Set();
       for (let page = 0; page < 60; page++) {
-        const query = "user_cards?select=id,card_id,count,starred,is_shiny,snapshot_rarity,cards(wikipedia_title,rarity,image_url,hide_image)" +
+        const query = "user_cards?select=id,card_id,count,starred,is_shiny,snapshot_rarity,cards(wikipedia_title,rarity,image_url,hide_image,q_score)" +
           `&order=obtained_at.desc,id.asc&limit=1000&offset=${page * 1000}`;
         const batch = await supaRead(access, query, { label: "Lecture de la collection" });
         if (!Array.isArray(batch)) throw new Error("Réponse inattendue de la base du site");
@@ -1119,6 +1120,7 @@
           const gif = image === 2 ? gifFile(card.image_url) : ""; // fichier Wikimedia, pour l'étiquette « GIF »
           rows.push(gif ? [...row, gif] : row);
           if (card.wikipedia_title) titles[r.card_id] = String(card.wikipedia_title);
+          if (card.q_score !== null && card.q_score !== undefined && Number.isFinite(Number(card.q_score))) scores[r.card_id] = Number(card.q_score);
         }
         if (batch.length < 1000) break;
       }
@@ -1144,7 +1146,7 @@
       } catch (error) {
         tagsError = String((error && error.message) || error);
       }
-      const result = { at: Date.now(), rows, titles, tags, cardTags, tagsError };
+      const result = { at: Date.now(), rows, titles, scores, tags, cardTags, tagsError };
       await store.set(COLLECTION_KEY, result);
       // Possession exacte : les cartes de la collection sont à nous, les autres non (une carte vendue perd son ✓).
       const mine = new Set(rows.map((r) => r[1]));
@@ -2147,6 +2149,9 @@
   const pauseQueue = (reason) => updateQueue((q) => { q.paused = reason; });
   const delayQueue = (ms) => updateQueue((q) => { q.nextAt = Date.now() + ms; });
 
+  const hasBound = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  const needsScores = (rule) => Boolean(rule && (hasBound(rule.qMin) || hasBound(rule.qMax)));
+
   async function sellNext() {
     if (!labOn(labs, "autoSell")) return;
     const q = await readQueue();
@@ -2161,7 +2166,7 @@
       if (!market.max) throw new Error("le site ne dit pas combien de ventes sont permises");
       if (market.selling.length >= market.max) return;
       collection = await store.get(COLLECTION_KEY, null);
-      collection = await readCollection(!collection || Date.now() - collection.at > SELL_COLLECTION_MS);
+      collection = await readCollection(!collection || Date.now() - collection.at > SELL_COLLECTION_MS || (needsScores(rule) && !collection.scores));
     } catch (_) {
       await delayQueue(SELL_LIMIT_MS); // lecture impossible : rien n'est parti, on réessaie plus tard
       return;
@@ -2223,12 +2228,13 @@
   // la règle ne vend rien.
   function ruleWithTags(rule, collection) {
     if (collection.tagsError) return { ...rule, maxPrice: 0 };
-    return { ...rule, tags: rule.tagged ? "all" : Object.entries(collection.tags || {}).filter(([, n]) => tagKey(n) === tagKey("Doublon")).map(([id]) => id) };
+    return { ...rule, scores: collection.scores || {}, tags: rule.tagged ? "all" : Object.entries(collection.tags || {}).filter(([, n]) => tagKey(n) === tagKey("Doublon")).map(([id]) => id) };
   }
 
   // Aperçu de la règle (panneau) : rien n'est vendu.
   async function rulePreview(rule) {
-    const collection = await readCollection(false);
+    let collection = await readCollection(false);
+    if (needsScores(rule) && !collection.scores) collection = await readCollection(true);
     if (collection.tagsError) throw new Error(`Étiquettes illisibles : ${collection.tagsError}`);
     const market = await readMarketMine(false);
     const found = ruleSales(collection.rows, collection.cardTags, ruleWithTags(rule, collection), market.selling, cardPriceInfo, (await readQueue()).tried);
@@ -2617,7 +2623,7 @@
   // Un paquet vient de s'ouvrir : les favoris sont connus tout de suite (pour que la défausse les épargne), les écritures
   // et la notification suivent. La notification : seulement pour un paquet ouvert par l'extension ou onglet caché (sinon on
   // regarde déjà les cartes).
-  const packRuleCards = (pack) => pack.cards.map((c) => ({ copy: c.copy, title: c.title, rarity: c.rarity, shiny: c.shiny }));
+  const packRuleCards = (pack) => pack.cards.map((c) => ({ copy: c.copy, title: c.title, rarity: c.rarity, shiny: c.shiny, q: c.q }));
   function packRulesKeep(pack) {
     const rules = settings.packRules || [];
     if (!rules.length) return null;
@@ -2648,9 +2654,11 @@
   async function rulePlanForCollection() {
     const rules = settings.packRules || [];
     if (!rules.some((r) => r.star || r.tag)) throw new Error("Aucune règle d'étiquette ou de favori.");
-    const collection = await readCollection(false);
+    const wantsQ = rules.some((r) => r.qMin !== null || r.qMax !== null);
+    let collection = await readCollection(false);
+    if (wantsQ && !collection.scores) collection = await readCollection(true); // collection gardée avant les Q-Scores
     if (collection.tagsError && rules.some((r) => r.tag)) throw new Error(`Étiquettes illisibles : ${collection.tagsError}`);
-    const cards = collection.rows.map((r) => ({ copy: r[0], title: collection.titles[r[1]] || "", rarity: r[2], shiny: Boolean(r[5]), starred: Boolean(r[4]),
+    const cards = collection.rows.map((r) => ({ copy: r[0], title: collection.titles[r[1]] || "", rarity: r[2], shiny: Boolean(r[5]), starred: Boolean(r[4]), q: (collection.scores || {})[r[1]],
       tags: ((collection.cardTags || {})[r[0]] || []).map((id) => (collection.tags || {})[id] || "") }));
     const plan = packRulePlan(rules.map((r) => ({ ...r, notify: false })), cards);
     return { plan, titles: new Map(cards.map((c) => [c.copy, c.title])) };
@@ -2892,9 +2900,15 @@
   // notés : « auto » si src/click.js vient de cliquer, sinon ouvert à la main. Ce script est le seul à écrire le
   // journal : deux écrivains se marcheraient dessus (l'un écraserait le paquet ajouté par l'autre).
   // Format compact du journal : voir addPull dans src/lib.js.
+  const seenPackIds = new Set();
   window.addEventListener("message", async (event) => {
     if (event.source !== window || !event.data || event.data.source !== "wme-click") return;
     if (event.data.type !== "pack-opened") return;
+    // Le même paquet renvoyé (src/inject.js garde les messages arrivés avant nous) ou trop ancien : déjà compté, ou jamais vu ici.
+    if (event.data.id) {
+      if (seenPackIds.has(event.data.id) || Date.now() - Number(event.data.at || 0) > 30e3) return;
+      seenPackIds.add(event.data.id);
+    }
     await ready; // le journal enregistré d'abord : sinon ce paquet l'écraserait
     const clickState = typeof window.__wmeClickState === "function" ? window.__wmeClickState() : null;
     const auto = Boolean(clickState && Date.now() - clickState.autoClickAt <= AUTO_PULL_WINDOW_MS);

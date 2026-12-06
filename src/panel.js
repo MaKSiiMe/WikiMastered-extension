@@ -32,6 +32,12 @@ function closeInfo() {
   openInfo.bubble.remove();
   openInfo = null;
 }
+// Borne de Q-Score (note sur 100 de l'article) : champ numérique, vide = pas de borne. onChange(valeur | null).
+function qInput(value, placeholder, onChange) {
+  return h("input", { type: "number", min: 0, max: 100, step: 0.1, value: value ?? "", placeholder, className: "small wide-small",
+    on: { change: (e) => onChange(e.target.value === "" ? null : Math.min(100, Math.max(0, Number(e.target.value)))) } });
+}
+
 function info(text) {
   const icon = h("button", { type: "button", className: "info", title: "Explication", ariaLabel: "Explication" }, "i");
   icon.addEventListener("click", (e) => {
@@ -1348,6 +1354,7 @@ function packRulesBox(state) {
           rule.rarities = e.target.checked ? [...(rule.rarities || []), code] : (rule.rarities || []).filter((x) => x !== code);
           save();
         } } }), " ", rar(code)))),
+      h("div", {}, "Q-Score entre ", qInput(rule.qMin, "0", (v) => { rule.qMin = v; save(); }), " et ", qInput(rule.qMax, "100", (v) => { rule.qMax = v; save(); })),
       h("div", {}, h("label", {}, "Étiquette ", h("input", { type: "text", value: rule.tag || "", placeholder: "aucune", className: "wide-small",
         on: { change: (e) => { rule.tag = e.target.value; save(); } } })), " ", check("star", "★ Favori"),
       " ", check("notify", "🔔 Notifier", async (e) => {
@@ -1386,11 +1393,11 @@ function packRulesBox(state) {
   poll(applyButton);
   return h("div", { className: "box" },
     h("h3", {}, "Règles des paquets", info("À chaque paquet ouvert, à la main ou en auto : une carte dont le titre commence par l'un des mots (accents et majuscules " +
-      "ignorés) ET qui a l'une des raretés cochées reçoit l'étiquette, devient favorite et/ou fait sonner une notification. Un critère vide ne compte pas ; " +
-      "une règle sans mot ni rareté, ou sans action, est ignorée. Une carte à mettre en favori n'est pas défaussée par la défausse automatique. " +
+      "ignorés) ET qui a l'une des raretés cochées ET un Q-Score (note sur 100 de l'article) dans la plage donnée reçoit l'étiquette, devient favorite et/ou fait sonner une notification. Un critère vide ne compte pas ; " +
+      "une règle sans mot, rareté ni Q-Score, ou sans action, est ignorée. Une carte à mettre en favori n'est pas défaussée par la défausse automatique. " +
       "La notification ne sonne que pour un paquet ouvert en auto, ou quand l'onglet est caché.")),
     list,
-    h("div", { className: "row" }, h("button", { className: "act", on: { click: () => { rules.push({ id: `r${Date.now()}`, words: "", rarities: [], tag: "", star: false, notify: false }); draw(); } } }, "+ Règle"),
+    h("div", { className: "row" }, h("button", { className: "act", on: { click: () => { rules.push({ id: `r${Date.now()}`, words: "", rarities: [], qMin: null, qMax: null, tag: "", star: false, notify: false }); draw(); } } }, "+ Règle"),
       " ", previewButton, " ", applyButton),
     state.ruleError ? h("p", { className: "warn" }, `Dernière pose à l'ouverture : ${state.ruleError}`) : null,
     result);
@@ -1680,7 +1687,7 @@ function sellLive(m) {
 // libère. Aperçu, puis activation confirmée ; la règle est gardée.
 async function sellRuleBox() {
   const { wmSellRule } = await chrome.storage.local.get("wmSellRule");
-  const rule = { on: false, rarities: ["C", "PC"], maxPrice: 50, minutes: 10, base: null, keepOne: true, neverSold: false, tagged: false, ...(wmSellRule || {}) };
+  const rule = { on: false, rarities: ["C", "PC"], maxPrice: 50, minutes: 10, base: null, keepOne: true, neverSold: false, tagged: false, qMin: null, qMax: null, ...(wmSellRule || {}) };
   const result = h("div", {});
   const status = h("p", {});
   const toggle = h("button", { className: "act" });
@@ -1736,6 +1743,9 @@ async function sellRuleBox() {
     h("div", {}, "Cote sous ", number("maxPrice", "50"), " WB · durée ",
       h("select", { on: { change: (e) => { rule.minutes = Number(e.target.value); changed(); } } },
         ...DURATIONS.map(([m, l]) => h("option", { value: m, selected: m === rule.minutes }, l)))),
+    h("div", {}, "Q-Score entre ", qInput(rule.qMin, "0", (v) => { rule.qMin = v; changed(); }), " et ", qInput(rule.qMax, "100", (v) => { rule.qMax = v; changed(); }),
+      info("Note sur 100 de l'article (« Q-Score : 94.24 » sur la fiche d'une carte). Vide : pas de borne. Une carte dont la note est inconnue n'est jamais vendue " +
+        "par une règle qui en fixe une. Exemple : de 0 à 40 pour ne vendre que les cartes à article faible, de 80 à 100 pour garder les autres.")),
     h("div", {}, "Mise de départ ", number("base", "la cote"), " WB (vide : la cote)"),
     check("keepOne", " Garder un exemplaire de chaque carte"),
     check("neverSold", " Aussi les cartes jamais vendues"),
