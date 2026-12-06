@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, dealProfit, ruleSales, sniperDeals, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, dealProfit, ruleSales, sniperDeals, cleanPackRules, packRulePlan, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
@@ -92,6 +92,8 @@
     autoDiscard: { rarities: ["C", "PC"], maxPrice: null, duplicatesOnly: true },
     // wishPrune : retirer de la liste de souhaits les cartes possédées. autoTags : étiquettes automatiques (thèmes
     // Wikidata, « Doublon », « GIF »), à la demande ou toutes les 6 h (auto). Tout coupé par défaut.
+    // packRules : règles des paquets (étiquette, favori, notification d'après un mot du titre ou la rareté), src/lib.js.
+    packRules: [],
     wishPrune: false, autoTags: { themes: [], duplicate: false, gif: false, auto: false },
     // alerts : notifications (enchères, souhaits en vente) et temps restant dans le titre de l'onglet.
     alerts: { auctions: false, wishes: false, title: false } };
@@ -2546,6 +2548,132 @@
     });
   }
 
+  // ------------------------------------------------------------------ règles de paquet : étiquette, favori, notification
+  // Les règles du joueur (settings.packRules, src/lib.js packRulePlan) sont appliquées à chaque paquet ouvert, et à la demande
+  // sur toute la collection gardée. Ce sont les écritures de l'éditeur du site (favori, étiquette), pas une action à la place
+  // du joueur : coupées tant qu'aucune règle n'existe. Une carte qui doit devenir favorite n'est jamais défaussée à l'ouverture.
+  const RULE_BATCH = 100;
+  let ruleJob = { running: false, phase: "", done: 0, total: 0, starred: 0, tagged: 0, error: "", at: 0 };
+  let ruleError = ""; // dernière erreur d'une règle appliquée à l'ouverture d'un paquet
+
+  async function tagIdFor(a, name, known) {
+    const key = tagKey(name);
+    let id = tagIds(known)[key];
+    if (id) return id;
+    const response = await supaWrite("POST", "tags", { user_id: a.userId, name, color: "#6b7280" });
+    if (!response.ok && response.status !== 409) throw new Error(`Création de l'étiquette « ${name} » refusée (HTTP ${response.status})`);
+    Object.assign(known, await siteTags(a));
+    id = tagIds(known)[key];
+    if (!id) throw new Error(`Étiquette « ${name} » introuvable après sa création.`);
+    return id;
+  }
+
+  // Pose un plan (packRulePlan) : les favoris, puis chaque étiquette, par lots. progress(n) après chaque lot.
+  async function runRulePlan(plan, progress = () => {}) {
+    const a = await supaAccess();
+    const out = { starred: 0, tagged: 0 };
+    for (let i = 0; i < plan.star.length; i += RULE_BATCH) {
+      const chunk = plan.star.slice(i, i + RULE_BATCH);
+      const response = await supaWrite("PATCH", `user_cards?user_id=eq.${encodeURIComponent(a.userId)}&id=in.(${chunk.map(encodeURIComponent).join(",")})`, { starred: true });
+      if (!response.ok) throw new Error(`Favori refusé (HTTP ${response.status})`);
+      const done = new Set(chunk);
+      await patchCollection((c) => { for (const row of c.rows) if (done.has(row[0])) row[4] = 1; });
+      out.starred += chunk.length;
+      progress(chunk.length);
+      await sleep(TAG_GAP_MS);
+    }
+    const names = Object.keys(plan.tags);
+    const known = names.length ? await siteTags(a) : {};
+    for (const name of names) {
+      const tag = await tagIdFor(a, name, known);
+      const copies = plan.tags[name];
+      for (let i = 0; i < copies.length; i += RULE_BATCH) {
+        const chunk = copies.slice(i, i + RULE_BATCH);
+        let response = await supaWrite("POST", "user_card_tags", chunk.map((c) => ({ user_card_id: c, tag_id: tag })));
+        if (response.status === 409) {
+          // Une des cartes l'a déjà : le lot entier est refusé, on reprend une par une.
+          for (const c of chunk) {
+            response = await supaWrite("POST", "user_card_tags", { user_card_id: c, tag_id: tag });
+            if (!response.ok && response.status !== 409) break;
+            await sleep(TAG_GAP_MS);
+          }
+        }
+        if (!response.ok && response.status !== 409) throw new Error(`Pose d'étiquette refusée (HTTP ${response.status})`);
+        await patchCollection((c) => {
+          c.tags = { ...(c.tags || {}), [tag]: known[tag] };
+          for (const copy of chunk) {
+            const links = ((c.cardTags ||= {})[copy] ||= []);
+            if (!links.includes(tag)) links.push(tag);
+          }
+        });
+        out.tagged += chunk.length;
+        progress(chunk.length);
+        await sleep(TAG_GAP_MS);
+      }
+    }
+    return out;
+  }
+
+  // Un paquet vient de s'ouvrir : les favoris sont connus tout de suite (pour que la défausse les épargne), les écritures
+  // et la notification suivent. La notification : seulement pour un paquet ouvert par l'extension ou onglet caché (sinon on
+  // regarde déjà les cartes).
+  const packRuleCards = (pack) => pack.cards.map((c) => ({ copy: c.copy, title: c.title, rarity: c.rarity, shiny: c.shiny }));
+  function packRulesKeep(pack) {
+    const rules = settings.packRules || [];
+    if (!rules.length) return null;
+    const plan = packRulePlan(rules, packRuleCards(pack));
+    const star = new Set(plan.star);
+    for (const c of pack.cards) if (star.has(c.copy)) c.keep = true;
+    return plan;
+  }
+  async function packRulesRun(plan, auto) {
+    if (!plan) return;
+    if (plan.notify.length && (auto || document.hidden)) {
+      const few = plan.notify.length <= 3;
+      notify(few ? plan.notify.map((n) => ({ path: "/pulls", key: `pack-${n.copy}`, title: `Paquet : ${n.title}`, message: `${n.rarity}${n.shiny ? " shiny" : ""} dans ton paquet.` }))
+        : [{ path: "/pulls", key: `pack-${Date.now()}`, title: `Paquet : ${plan.notify.length} cartes à voir`,
+          message: plan.notify.slice(0, 4).map((n) => `${n.title} (${n.rarity})`).join(", ") + "…" }]);
+    }
+    if (plan.star.length || Object.keys(plan.tags).length) {
+      try {
+        await runRulePlan(plan);
+        ruleError = "";
+      } catch (error) {
+        ruleError = String((error && error.message) || error);
+      }
+    }
+  }
+
+  // Sur la collection gardée : ce que les règles poseraient (aperçu), puis la pose, en tâche de fond.
+  async function rulePlanForCollection() {
+    const rules = settings.packRules || [];
+    if (!rules.some((r) => r.star || r.tag)) throw new Error("Aucune règle d'étiquette ou de favori.");
+    const collection = await readCollection(false);
+    if (collection.tagsError && rules.some((r) => r.tag)) throw new Error(`Étiquettes illisibles : ${collection.tagsError}`);
+    const cards = collection.rows.map((r) => ({ copy: r[0], title: collection.titles[r[1]] || "", rarity: r[2], shiny: Boolean(r[5]), starred: Boolean(r[4]),
+      tags: ((collection.cardTags || {})[r[0]] || []).map((id) => (collection.tags || {})[id] || "") }));
+    const plan = packRulePlan(rules.map((r) => ({ ...r, notify: false })), cards);
+    return { plan, titles: new Map(cards.map((c) => [c.copy, c.title])) };
+  }
+  async function packRulesPreview() {
+    const { plan, titles } = await rulePlanForCollection();
+    const sample = [...new Set([...plan.star, ...Object.values(plan.tags).flat()])].slice(0, 15).map((c) => titles.get(c));
+    return { star: plan.star.length, tags: Object.fromEntries(Object.entries(plan.tags).map(([n, l]) => [n, l.length])), sample, job: ruleJob };
+  }
+  async function packRulesApply() {
+    if (ruleJob.running) throw new Error("Une pose est déjà en cours.");
+    const { plan } = await rulePlanForCollection();
+    const total = plan.star.length + Object.values(plan.tags).reduce((n, l) => n + l.length, 0);
+    if (!total) throw new Error("Rien à poser : ta collection suit déjà les règles.");
+    ruleJob = { running: true, phase: "Pose en cours", done: 0, total, starred: 0, tagged: 0, error: "", at: Date.now() };
+    const job = ruleJob;
+    runRulePlan(plan, (n) => { job.done += n; })
+      .then((out) => Object.assign(job, out, { phase: "Terminé" }))
+      .catch((error) => { job.error = String((error && error.message) || error); job.phase = "Arrêté"; })
+      .finally(() => { job.running = false; job.at = Date.now(); });
+    return job;
+  }
+
   // « Ouvrir le prochain » : les boutons du site, comme le joueur. Les cartes doivent être toutes révélées.
   async function openNextPack() {
     if (!location.pathname.startsWith("/pulls")) throw new Error("Ouvre la page des paquets du site.");
@@ -2784,6 +2912,8 @@
     }
     // Souhaits possédés : après la défausse, pour ne pas retirer une carte qui vient d'être défaussée.
     const pack = lastPack;
+    const rulePlan = packRulesKeep(pack); // avant la défausse : une carte à mettre en favori n'est pas défaussée
+    packRulesRun(rulePlan, auto).catch(() => {});
     autoDiscard(pack).catch(() => {})
       .then(() => pruneWishlist(pack.cards.filter((c) => !c.discarded).map((c) => c.id))).catch(() => {});
   });
@@ -2876,7 +3006,7 @@
   async function autoDiscard(pack) {
     const rules = settings.autoDiscard;
     if (!rules || !labOn(labs, "discardOnOpen")) return;
-    let cards = pack.cards;
+    let cards = pack.cards.filter((c) => !c.keep);
     for (let round = 0; round < 13 && cards.length; round++) {
       if (round) await sleep(10e3);
       // Les cartes en attente ont déjà passé la règle des doublons au premier tour : seul leur prix reste à voir.
@@ -2995,6 +3125,9 @@
         : message.action === "sniperRead" ? Promise.resolve().then(() => { sniperRead(message); return { ok: true }; })
         : message.action === "sniperStatus" ? sniperStatus(message.minPct).then((data) => ({ ok: true, ...data }))
         : message.action === "discardSelected" ? needLab("discardPanel").then(() => discardSelected(message.copies)).then((data) => ({ ok: true, ...data }))
+        : message.action === "packRulesPreview" ? packRulesPreview().then((data) => ({ ok: true, ...data }))
+        : message.action === "packRulesApply" ? packRulesApply().then((job) => ({ ok: true, job }))
+        : message.action === "packRulesStatus" ? Promise.resolve({ ok: true, job: ruleJob })
         : message.action === "packInfo" ? packInfo().then((data) => ({ ok: true, ...data }))
         : message.action === "packStar" ? packStar(message.copy, message.on).then(() => ({ ok: true }))
         : message.action === "packTag" ? packTag(message.copy, message.tag, message.on).then(() => ({ ok: true }))
@@ -3037,6 +3170,9 @@
         rarities: (Array.isArray(r.rarities) ? r.rarities : []).map((x) => String(x).toUpperCase()).filter((x) => rank(x) >= 0),
         maxPrice: r.maxPrice !== null && r.maxPrice !== "" && Number.isFinite(max) && max >= 0 ? Math.round(max) : null,
       };
+      store.set("settings", settings);
+    } else if (message.type === "packRules") {
+      settings.packRules = cleanPackRules(message.rules);
       store.set("settings", settings);
     } else if (message.type === "wishPrune") {
       settings.wishPrune = Boolean(message.on);
@@ -3119,6 +3255,9 @@
       shared: { on: sharedOn, ...sharedStats },
       pulls: pullRecap(pullLog, priceOf, (pullBaselineEntry && pullBaselineEntry.counts) || {}),
       autoDiscard: settings.autoDiscard,
+      packRules: settings.packRules || [],
+      ruleJob,
+      ruleError,
       discards: discardLog.slice(0, 10),
       discardError,
     });

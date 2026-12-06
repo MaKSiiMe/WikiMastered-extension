@@ -7,6 +7,7 @@
 // (message au content script).
 const WME_NEWS = [
   { version: "1.5.0", items: [
+    { text: "Paquets : « Règles des paquets » : un mot du titre ou une rareté pose une étiquette, met en favori ou fait sonner une notification (paquet ouvert en auto), à chaque paquet ou sur toute ta collection d'un clic." },
     { text: "Collection, Filtres, Paquets : une lecture qui échoue (réseau, site lent) est réessayée toute seule, avec un message plus clair ; le panneau essaie aussi les autres onglets du site." },
     { text: "Enchères, Sniper : les enchères du marché sous la cote, avec la remise et le temps restant." },
     { text: "Filtres : « -mot » pour exclure, favoris compris, exclus ou seuls, et des cases à cocher pour mettre en file de vente ou défausser en lot." },

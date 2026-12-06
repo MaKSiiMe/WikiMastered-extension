@@ -1601,7 +1601,65 @@ const WME = (() => {
     return { add, remove };
   }
 
-  return { sniperDeals, ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  // ------------------------------------------------------------------ règles de paquet
+  // Règles du joueur appliquées à chaque paquet ouvert, et à la demande sur toute sa collection :
+  // { words: ["mot"], rarities: ["SR"], tag: "Nom d'étiquette" | "", star: bool, notify: bool }.
+  // Une carte correspond si elle a l'un des mots (en début de mot, sans tenir compte des accents ni de la casse) ET l'une des
+  // raretés ; un critère vide ne compte pas, une règle sans aucun critère ne correspond à rien.
+  const PACK_RULES_MAX = 20;
+  const plain = (s) => String(s || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+  /** Réglage brut -> règles propres (au plus 20) ; une règle sans critère ou sans action est écartée. */
+  function cleanPackRules(raw) {
+    const out = [];
+    for (const r of Array.isArray(raw) ? raw : []) {
+      if (!r || typeof r !== "object") continue;
+      const seen = new Set(); // mots gardés tels qu'écrits (affichés ainsi), comparés sans accent ni casse
+      const words = (Array.isArray(r.words) ? r.words : String(r.words || "").split(/[,;\n]/)).map((w) => String(w).replace(/\s+/g, " ").trim().slice(0, 40))
+        .filter((w) => plain(w) && !seen.has(plain(w)) && seen.add(plain(w))).slice(0, 30);
+      const rarities = RARITIES.filter((x) => (Array.isArray(r.rarities) ? r.rarities : []).map((y) => String(y).toUpperCase()).includes(x));
+      const tag = String(r.tag || "").replace(/\s+/g, " ").trim().slice(0, 40);
+      const rule = { id: String(r.id || "").slice(0, 24) || `r${out.length + 1}`, words, rarities, tag, star: Boolean(r.star), notify: Boolean(r.notify) };
+      if ((words.length || rarities.length) && (tag || rule.star || rule.notify)) out.push(rule);
+      if (out.length >= PACK_RULES_MAX) break;
+    }
+    return out;
+  }
+
+  /** La carte { title, rarity } répond-elle à la règle ? */
+  function packRuleMatches(rule, card) {
+    if (!rule || !card || !((rule.words || []).length || (rule.rarities || []).length)) return false;
+    if ((rule.rarities || []).length && !rule.rarities.includes(String(card.rarity || "").toUpperCase())) return false;
+    if (!(rule.words || []).length) return true;
+    const title = ` ${plain(card.title)} `;
+    return rule.words.some((w) => title.includes(` ${plain(w)}`));
+  }
+
+  /**
+   * Ce que les règles font de ces cartes ([{ copy, title, rarity, shiny, starred?, tags?: [noms de tag] }]) :
+   * { star: [exemplaires à mettre en favori], tags: { nom: [exemplaires à étiqueter] }, notify: [{ copy, title, rarity }] }.
+   * Rien pour un exemplaire qui a déjà le favori ou l'étiquette (rétroactif : on ne repose pas). Une carte vient une fois par action.
+   */
+  function packRulePlan(rules, cards) {
+    const star = new Set();
+    const tags = new Map();
+    const notify = new Map();
+    for (const c of cards || []) {
+      for (const rule of rules || []) {
+        if (!packRuleMatches(rule, c)) continue;
+        if (rule.star && !c.starred) star.add(c.copy);
+        if (rule.tag && !(c.tags || []).some((t) => plain(t) === plain(rule.tag))) {
+          const key = plain(rule.tag); // « Lieu » et « lieu » : une seule étiquette, sous le premier nom écrit
+          if (!tags.has(key)) tags.set(key, { name: rule.tag, copies: new Set() });
+          tags.get(key).copies.add(c.copy);
+        }
+        if (rule.notify && !notify.has(c.copy)) notify.set(c.copy, { copy: c.copy, title: c.title, rarity: c.rarity, shiny: Boolean(c.shiny) });
+      }
+    }
+    return { star: [...star], tags: Object.fromEntries([...tags.values()].map((t) => [t.name, [...t.copies]])), notify: [...notify.values()] };
+  }
+
+  return { cleanPackRules, packRuleMatches, packRulePlan, sniperDeals, ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;
