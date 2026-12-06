@@ -186,6 +186,8 @@ const WME = (() => {
       url: typeof raw.wikipedia_url === "string" && /^https:\/\/[a-z-]+\.wikipedia\.org\//.test(raw.wikipedia_url) ? raw.wikipedia_url : "",
       // Sans image (#25) : true si le site n'en a pas et ne l'a pas masquée ; undefined si la réponse n'en dit rien.
       noImage: "image_url" in raw ? !raw.image_url && !raw.hide_image : undefined,
+      // Q-Score du site (note sur 100 de l'article, colonne q_score) ; absent quand la réponse n'en parle pas.
+      ...(raw.q_score !== null && raw.q_score !== undefined && raw.q_score !== "" && Number.isFinite(Number(raw.q_score)) ? { q: Number(raw.q_score) } : {}),
     };
   }
 
@@ -1065,7 +1067,7 @@ const WME = (() => {
       if (!raw || typeof raw !== "object") continue;
       const c = raw.wikipedia_title ? card(raw, raw.snapshot_rarity || raw.rarity, raw.is_shiny) : raw.card ? card(raw.card, raw.snapshot_rarity, raw.is_shiny) : null;
       const copy = raw.user_card_id || (raw.card && raw.id);
-      if (c && copy) out.push({ id: c.id, title: c.title, rarity: c.rarity, shiny: c.shiny, copy: String(copy) });
+      if (c && copy) out.push({ id: c.id, title: c.title, rarity: c.rarity, shiny: c.shiny, copy: String(copy), ...(c.q !== undefined ? { q: c.q } : {}) });
     }
     return out;
   }
@@ -1391,10 +1393,18 @@ const WME = (() => {
   /**
    * Exemplaires que la règle mettrait en vente, les plus chers d'abord. rule : { rarities, maxPrice (cote STRICTEMENT en
    * dessous), keepOne, neverSold, tags ("all" ou identifiants des étiquettes permises), base (mise de départ fixe, ou
-   * null : la cote) } ; selling : mes ventes en cours ; tried : { exemplaire: date }. Jamais un favori ni un shiny, mêmes
+   * null : la cote), qMin / qMax + scores (Q-Score, voir inScore) } ; selling : mes ventes en cours ; tried : { exemplaire: date }. Jamais un favori ni un shiny, mêmes
    * protections que la défausse en masse. -> { list: [{ copy, cardId, rarity, price, base }], unknown: [cartes sans
    * prix lu], protected }
    */
+  // Q-Score borné par la règle (qMin, qMax ; scores : { carte: note }) ; une note inconnue écarte la carte.
+  function inScore(rule, cardId) {
+    const lo = rule.qMin === null || rule.qMin === undefined || rule.qMin === "" ? null : Number(rule.qMin);
+    const hi = rule.qMax === null || rule.qMax === undefined || rule.qMax === "" ? null : Number(rule.qMax);
+    if (lo === null && hi === null) return true;
+    const q = Number(rule.scores && rule.scores[cardId]);
+    return Number.isFinite(q) && (lo === null || q >= lo) && (hi === null || q <= hi);
+  }
   function ruleSales(rows, cardTags, rule, selling, priceInfo, tried = {}, now = Date.now()) {
     const limit = Number(rule && rule.maxPrice);
     if (!(limit > 0)) return { list: [], unknown: [], protected: 0 };
@@ -1406,6 +1416,7 @@ const WME = (() => {
     const fixed = Number(rule.base) >= 1 ? Math.round(Number(rule.base)) : null;
     const list = [...new Map(found.picks.map((p) => [p.copy, p])).values()]
       .filter((p) => !p.shiny && rarities.has(p.rarity) && (p.price === null || p.price < limit))
+      .filter((p) => inScore(rule, p.id))
       .filter((p) => !onSale.has(`${p.id}|${p.rarity}`) && !(now - tried[p.copy] < RULE_AGAIN_MS))
       .map((p) => ({ copy: p.copy, cardId: p.id, rarity: p.rarity, price: p.price, base: fixed || Math.max(1, Math.round(p.price || 1)) }))
       .sort((a, b) => (b.price || 0) - (a.price || 0));
@@ -1603,9 +1614,9 @@ const WME = (() => {
 
   // ------------------------------------------------------------------ règles de paquet
   // Règles du joueur appliquées à chaque paquet ouvert, et à la demande sur toute sa collection :
-  // { words: ["mot"], rarities: ["SR"], tag: "Nom d'étiquette" | "", star: bool, notify: bool }.
+  // { words: ["mot"], rarities: ["SR"], qMin, qMax (ou null), tag: "Nom d'étiquette" | "", star: bool, notify: bool }.
   // Une carte correspond si elle a l'un des mots (en début de mot, sans tenir compte des accents ni de la casse) ET l'une des
-  // raretés ; un critère vide ne compte pas, une règle sans aucun critère ne correspond à rien.
+  // raretés ET un Q-Score (note sur 100) dans [qMin, qMax] ; un critère vide ne compte pas, une règle sans aucun critère ne correspond à rien.
   const PACK_RULES_MAX = 20;
   const plain = (s) => String(s || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
@@ -1619,8 +1630,9 @@ const WME = (() => {
         .filter((w) => plain(w) && !seen.has(plain(w)) && seen.add(plain(w))).slice(0, 30);
       const rarities = RARITIES.filter((x) => (Array.isArray(r.rarities) ? r.rarities : []).map((y) => String(y).toUpperCase()).includes(x));
       const tag = String(r.tag || "").replace(/\s+/g, " ").trim().slice(0, 40);
-      const rule = { id: String(r.id || "").slice(0, 24) || `r${out.length + 1}`, words, rarities, tag, star: Boolean(r.star), notify: Boolean(r.notify) };
-      if ((words.length || rarities.length) && (tag || rule.star || rule.notify)) out.push(rule);
+      const bound = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Math.min(100, Math.max(0, Number(v))));
+      const rule = { id: String(r.id || "").slice(0, 24) || `r${out.length + 1}`, words, rarities, qMin: bound(r.qMin), qMax: bound(r.qMax), tag, star: Boolean(r.star), notify: Boolean(r.notify) };
+      if ((words.length || rarities.length || rule.qMin !== null || rule.qMax !== null) && (tag || rule.star || rule.notify)) out.push(rule);
       if (out.length >= PACK_RULES_MAX) break;
     }
     return out;
@@ -1628,8 +1640,12 @@ const WME = (() => {
 
   /** La carte { title, rarity } répond-elle à la règle ? */
   function packRuleMatches(rule, card) {
-    if (!rule || !card || !((rule.words || []).length || (rule.rarities || []).length)) return false;
+    const hasQ = (rule && Number.isFinite(Number(rule.qMin)) && rule.qMin !== null) || (rule && Number.isFinite(Number(rule.qMax)) && rule.qMax !== null);
+    if (!rule || !card || !((rule.words || []).length || (rule.rarities || []).length || hasQ)) return false;
     if ((rule.rarities || []).length && !rule.rarities.includes(String(card.rarity || "").toUpperCase())) return false;
+    // Q-Score : une carte dont la note est inconnue ne répond jamais à une règle qui en fixe une borne.
+    if (rule.qMin !== null && rule.qMin !== undefined && !(Number(card.q) >= Number(rule.qMin))) return false;
+    if (rule.qMax !== null && rule.qMax !== undefined && !(Number(card.q) <= Number(rule.qMax))) return false;
     if (!(rule.words || []).length) return true;
     const title = ` ${plain(card.title)} `;
     return rule.words.some((w) => title.includes(` ${plain(w)}`));

@@ -26,6 +26,7 @@
   // quand il annonce qu'il écoute. Les renvoyer deux fois ne gêne pas : il note simplement les mêmes cartes.
   const BUFFER_MAX = 20;
   const buffer = [];
+  let packSeq = 0;
   const forward = (message) => window.postMessage(message, location.origin);
 
   window.addEventListener("message", (event) => {
@@ -123,7 +124,13 @@
           if (response.ok && parsed && Array.isArray(parsed.cards) && parsed.cards.length > 0) {
             // « pack-opened » indique que la requête d'ouverture a abouti côté site, quel que soit le schéma JSON.
             // La réponse suit (data) : src/content.js y cherche les cartes tirées pour le récap des paquets.
-            forward({ source: "wme-click", type: "pack-opened", url, data: parsed });
+            // Gardé comme les autres réponses : un paquet ouvert avant que le content script écoute (ouverture auto au
+            // chargement de la page) n'est plus perdu. Il porte un identifiant et une date : le content script ne note
+            // jamais deux fois le même, ni un paquet vieux de plus de 30 s.
+            const message = { source: "wme-click", type: "pack-opened", url, data: parsed, id: `${Date.now()}-${++packSeq}`, at: Date.now() };
+            buffer.push(message);
+            if (buffer.length > BUFFER_MAX) buffer.shift();
+            forward(message);
           }
         }).catch(() => {});
       }

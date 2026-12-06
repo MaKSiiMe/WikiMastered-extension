@@ -38,3 +38,31 @@ test("un refus qui n'est pas passager n'est pas réessayé", async () => {
   await assert.rejects(WMW.qids(["Lyon"]), /HTTP 403/);
   assert.equal(calls(), 1);
 });
+
+test("une requête SPARQL trop lourde est coupée en deux et reprise", async () => {
+  const sizes = [];
+  const context = {
+    URL, URLSearchParams, Date,
+    setTimeout: (done) => done(),
+    fetch: async (url, init) => {
+      const count = (String(init && init.body).match(/wd%3AQ\d+|wd:Q\d+/g) || []).length;
+      sizes.push(count);
+      if (count > 30) return { ok: false, status: 502, headers: { get: () => null }, json: async () => ({}) };
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ results: { bindings: [] } }) };
+    },
+  };
+  const source = fs.readFileSync(path.join(__dirname, "..", "src", "wikidata.js"), "utf8");
+  const WMW = vm.runInNewContext(`${source}\nWMW;`, context);
+  const ids = Array.from({ length: 100 }, (_, i) => `Q${i + 1}`);
+  const out = await WMW.claims(ids);
+  assert.equal(Object.keys(out).length, 100);
+  assert.ok(sizes.some((n) => n <= 30 && n > 0), "des lots plus petits sont passés");
+});
+
+test("une vraie panne de SPARQL remonte quand même", async () => {
+  const context = { URL, URLSearchParams, Date, setTimeout: (done) => done(),
+    fetch: async () => ({ ok: false, status: 502, headers: { get: () => null }, json: async () => ({}) }) };
+  const source = fs.readFileSync(path.join(__dirname, "..", "src", "wikidata.js"), "utf8");
+  const WMW = vm.runInNewContext(`${source}\nWMW;`, context);
+  await assert.rejects(WMW.claims(Array.from({ length: 10 }, (_, i) => `Q${i + 1}`)), /HTTP 502/);
+});

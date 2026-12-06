@@ -67,6 +67,22 @@ const WMW = (() => {
     return data.results.bindings;
   }
 
+  // Requête SPARQL trop lourde (502, délai, réponse coupée) : le lot est coupé en deux et chaque moitié reprise, jusqu'à
+  // 4 éléments. Une panne du service entier remonte quand même (les moitiés échouent aussi).
+  async function inChunks(list, size, run) {
+    const attempt = async (chunk) => {
+      try {
+        await run(chunk);
+      } catch (error) {
+        if (chunk.length < 4) throw error;
+        const middle = Math.ceil(chunk.length / 2);
+        await attempt(chunk.slice(0, middle));
+        await attempt(chunk.slice(middle));
+      }
+    };
+    for (let i = 0; i < list.length; i += size) await attempt(list.slice(i, i + size));
+  }
+
   const qidOf = (uri) => String(uri).split("/").pop();
   const values = (ids) => ids.map((q) => `wd:${q}`).join(" ");
 
@@ -99,9 +115,9 @@ const WMW = (() => {
     const items = [...new Set(ids)].sort();
     const out = Object.fromEntries(items.map((q) => [q, { q, p31: [], p279: [], p106: [], p171: [], d: "" }]));
     const props = Object.keys(CLAIMS).map((p) => `wdt:${p}`).join(" ");
-    for (let i = 0; i < items.length; i += ITEMS_BATCH) {
+    await inChunks(items, ITEMS_BATCH, async (chunk) => {
       const rows = await sparql(`SELECT ?item ?p ?o WHERE {
-  VALUES ?item { ${values(items.slice(i, i + ITEMS_BATCH))} }
+  VALUES ?item { ${values(chunk)} }
   { VALUES ?p { ${props} } ?item ?p ?o. FILTER(STRSTARTS(STR(?o), "${ENTITY}Q")) }
   UNION { ?item schema:description ?o. FILTER(lang(?o) = "fr") BIND("description" AS ?p) }
 }`);
@@ -112,7 +128,7 @@ const WMW = (() => {
         if (prop === "description") c.d = row.o.value;
         else if (CLAIMS[prop]) c[CLAIMS[prop]].push(qidOf(row.o.value));
       }
-    }
+    });
     return out;
   }
 
@@ -120,16 +136,16 @@ const WMW = (() => {
   async function parents(ids, prop) {
     const items = [...new Set(ids)].sort();
     const out = Object.fromEntries(items.map((q) => [q, []]));
-    for (let i = 0; i < items.length; i += PARENTS_BATCH) {
+    await inChunks(items, PARENTS_BATCH, async (chunk) => {
       const rows = await sparql(`SELECT ?item ?parent WHERE {
-  VALUES ?item { ${values(items.slice(i, i + PARENTS_BATCH))} }
+  VALUES ?item { ${values(chunk)} }
   ?item wdt:${prop} ?parent. FILTER(STRSTARTS(STR(?parent), "${ENTITY}Q"))
 }`);
       for (const row of rows) {
         const item = qidOf(row.item.value);
         if (out[item]) out[item].push(qidOf(row.parent.value));
       }
-    }
+    });
     return out;
   }
 
