@@ -13,6 +13,8 @@ const WME_NEWS = [
     { text: "Paquets : un paquet ouvert automatiquement pendant le chargement de la page est maintenant compté." },
     { text: "Étiquettes, vente automatique : une grosse collection (26 000 cartes) ne dépasse plus le stockage du navigateur." },
     { text: "Filtres, chez un ami : un pseudo avec espaces, accents ou symboles se lit comme les autres." },
+    { text: "Filtres : « Tous mes amis » lit leurs collections l'une après l'autre, puis filtre dans toutes, avec ceux qui ont chaque carte." },
+    { text: "Collection, étiquettes de thème : lecture de Wikipédia plus rapide (le classement déjà fait est gardé)." },
     { text: "Collection, Filtres, Paquets : une lecture qui échoue (réseau, site lent) est réessayée toute seule, avec un message plus clair ; le panneau essaie aussi les autres onglets du site." },
     { text: "Enchères, Sniper : les enchères du marché sous la cote, avec la remise et le temps restant." },
     { text: "Filtres : « -mot » pour exclure, favoris compris, exclus ou seuls, et des cases à cocher pour mettre en file de vente ou défausser en lot." },

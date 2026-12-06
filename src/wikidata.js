@@ -13,7 +13,8 @@ const WMW = (() => {
   const BATCH = 50; // titres par requête à Wikipédia (limite de l'API)
   const ITEMS_BATCH = 100; // éléments par requête SPARQL
   const PARENTS_BATCH = 200;
-  const SPACING_MS = 1000;
+  const SPACING_MS = 1000; // SPARQL : le service limite d'après le temps de calcul, on reste prudent
+  const WIKIPEDIA_SPACING_MS = 250; // API de Wikipédia : requêtes de 50 titres, bien en dessous de ce qu'elle tolère
   const VIEWS_SPACING_MS = 200; // une requête par article : l'API en permet bien plus
   const ENTITY = "http://www.wikidata.org/entity/";
   const CLAIMS = { P31: "p31", P279: "p279", P106: "p106", P171: "p171" };
@@ -55,7 +56,7 @@ const WMW = (() => {
     }
   }
 
-  const wiki = (params) => request(`${WIKIPEDIA}?${new URLSearchParams({ ...params, format: "json", formatversion: "2", origin: "*" })}`);
+  const wiki = (params) => request(`${WIKIPEDIA}?${new URLSearchParams({ ...params, format: "json", formatversion: "2", origin: "*" })}`, undefined, WIKIPEDIA_SPACING_MS);
 
   async function sparql(query) {
     const data = await request(SPARQL, {

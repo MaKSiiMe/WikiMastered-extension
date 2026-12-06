@@ -1676,6 +1676,7 @@
   async function panelFilter(criteria = {}) {
     const wished = criteria.wished ? new Set((await readWishlist(false)).map((w) => w.id)) : new Set();
     const isWished = (id) => wished.has(id);
+    if (criteria.source === "*") return filterAllFriends(criteria, isWished);
     if (criteria.source && criteria.source !== "me") {
       const friend = friendCache.get(criteria.source.toLowerCase());
       const needsCollection = criteria.duplicates || criteria.noImage || criteria.gif || (criteria.tags || []).length || criteria.untagged;
@@ -2068,7 +2069,72 @@
     return reading.promise;
   }
 
+  // « Tous mes amis » (Filtres) : leurs collections lues l'une après l'autre (une page par seconde, comme une lecture seule),
+  // en tâche de fond, avec les raretés choisies. Un ami déjà lu récemment est sauté ; la limite du site arrête tout ; une
+  // autre erreur n'arrête que cet ami. allReading : { running, done, total, current, errors, stop }.
+  let allReading = null;
+  function readAllFriends(rarities) {
+    if (allReading && allReading.running) return allReading;
+    const state = { running: true, done: 0, total: 0, current: "", errors: [], stop: false };
+    allReading = state;
+    (async () => {
+      const names = await readFriends();
+      state.total = names.length;
+      const wanted = (Array.isArray(rarities) && rarities.length ? rarities : ["L", "UR", "SR"]).filter((r) => rank(r) >= 0);
+      for (const name of names) {
+        if (state.stop) break;
+        const known = friendCache.get(name.toLowerCase());
+        if (known && Date.now() - known.at < COLLECTION_TTL_MS && wanted.every((r) => known.rarities.includes(r))) { state.done += 1; continue; }
+        state.current = name;
+        try {
+          await readFriend(name, wanted);
+        } catch (error) {
+          const message = String((error && error.message) || error);
+          state.errors.push(`${name} : ${message}`);
+          if (/limite/.test(message)) break;
+        }
+        state.done += 1;
+        await sleep(1000);
+      }
+    })().catch((error) => { state.errors.push(String((error && error.message) || error)); })
+      .finally(() => { state.running = false; state.current = ""; });
+    return state;
+  }
+
+  // Filtres sur toutes les collections d'amis lues : chaque ami est filtré à part (doublons, favoris, « que je n'ai pas »
+  // gardent leur sens), puis les lignes d'une même carte et rareté sont réunies avec la liste de ceux qui l'ont.
+  async function filterAllFriends(criteria, isWished) {
+    if ((criteria.tags || []).length || criteria.untagged) throw new Error("Les étiquettes se filtrent chez un seul ami : elles diffèrent d'un joueur à l'autre.");
+    const names = await readFriends();
+    const lists = names.map((n) => friendCache.get(n.toLowerCase())).filter(Boolean);
+    if (!lists.length) throw new Error("Aucune collection d'ami lue : clique sur « Lire tous les amis ».");
+    const merged = new Map();
+    for (const friend of lists) {
+      const result = filterCollection(friend.rows, friend.titles, cardPriceInfo, { ...criteria, limit: 0, advice: "", adviceRules: null }, () => [],
+        (id) => (id in friend.mine ? friend.mine[id] : owned.get(id)), isWished);
+      for (const item of result.items) {
+        const key = `${item.id}|${item.rarity}`;
+        const entry = merged.get(key) || merged.set(key, { ...item, copies: 0, starred: 0, sellCopy: null, variants: [], owners: [] }).get(key);
+        entry.copies += item.copies;
+        entry.starred += item.starred;
+        entry.owners.push({ pseudo: friend.pseudo, copies: item.copies, starred: item.starred > 0 });
+      }
+    }
+    const items = [...merged.values()];
+    const value = (x) => x.price;
+    if (criteria.sort === "rarity") items.sort((a, b) => rank(b.rarity) - rank(a.rarity) || a.title.localeCompare(b.title));
+    else {
+      const sign = criteria.sort === "value-asc" ? 1 : -1;
+      items.sort((a, b) => (value(a) === null) - (value(b) === null) || sign * ((value(a) || 0) - (value(b) || 0)) || rank(b.rarity) - rank(a.rarity));
+    }
+    const limit = criteria.limit === 0 ? items.length : Number(criteria.limit) > 0 ? Number(criteria.limit) : 300;
+    const oldest = Math.min(...lists.map((f) => f.at));
+    return { count: items.length, items: items.slice(0, limit), all: true,
+      source: `${lists.length} ami(s) lus sur ${names.length}, le plus ancien il y a ${ago(Date.now() - oldest)}` };
+  }
+
   const friendStatus = () => ({
+    all: allReading && { running: allReading.running, done: allReading.done, total: allReading.total, current: allReading.current, errors: allReading.errors.slice(0, 5) },
     reading: friendReading && { pseudo: friendReading.pseudo, pages: friendReading.pages, copies: friendReading.copies },
     known: [...friendCache.values()].map((f) => ({ pseudo: f.pseudo, at: f.at, copies: f.rows.length, rarities: f.rarities })),
   });
@@ -3121,6 +3187,8 @@
         .then((count) => ({ ok: true, count }))
         : message.action === "filter" ? panelFilter(message.criteria).then((data) => ({ ok: true, ...data }))
         : message.action === "friends" ? readFriends().then((names) => ({ ok: true, names }))
+        : message.action === "friendReadAll" ? Promise.resolve().then(() => { readAllFriends(message.rarities); return { ok: true }; })
+        : message.action === "friendReadAllStop" ? Promise.resolve().then(() => { if (allReading) allReading.stop = true; return { ok: true }; })
         : message.action === "friendStatus" ? Promise.resolve({ ok: true, ...friendStatus() })
         : message.action === "sell" ? needLab("sellPanel").then(() => sellCopy(message.copy, message.base, message.minutes)).then((r) => ({ ok: true, ...r }))
         : message.action === "sellQueueAdd" ? needLab("autoSell").then(() => queueSale(message.item || {})).then((count) => ({ ok: true, count }))
