@@ -14,11 +14,11 @@ d'un participant de confiance ; les prix déposés ne sont pas vérifiés. L'adr
 
 Pour chaque carte : la dernière réponse `price-history` (`computed_at`, `by_rarity`), sa date et le nom du participant
 qui l'a déposée. Plus des compteurs par jour et par participant (cartes demandées, servies, déposées). Rien d'autre : ni
-pseudo du site, ni cookie, ni collection. Les lectures de plus de 30 jours sont effacées chaque nuit.
+pseudo du site, ni cookie, ni collection. Et les retours que les joueurs écrivent dans l'extension (table `feedback`). Les lectures de plus de 30 jours sont effacées chaque nuit.
 
 ## Routes
 
-`POST /v1/history` et `GET /v1/stats` demandent `Authorization: Bearer <jeton>`.
+`POST /v1/history`, `GET /v1/stats` et `GET /v1/feedback` demandent `Authorization: Bearer <jeton>`.
 
 | Route | Rôle |
 |---|---|
@@ -27,6 +27,8 @@ pseudo du site, ni cookie, ni collection. Les lectures de plus de 30 jours sont 
 | `GET /v1/changes?since=<ms>` | Cartes lues depuis `since` (7 jours au plus) : seulement `[[card_id, read_at], …]`, les plus anciennes d'abord, 5000 par réponse (`more` : il en reste). Le client ne demande ensuite que les historiques qui l'intéressent. |
 | `POST /v1/shiny` | Dépose des ventes shiny réglées `{ items: [{ auction_id, card_id, rarity, price, ended_at (ms) }] }` (worker `shiny` du bot). Gardées 180 jours. |
 | `GET /v1/shiny?since=<ms>` | Ventes shiny déposées depuis `since`, sans jeton : `[[auction_id, card_id, rarity, price, ended_at, added_at]]`, 5000 par réponse. |
+| `POST /v1/feedback` | Un retour de joueur `{ message, contact?, version?, browser? }`, sans jeton : limité par adresse (binding `LIMIT`) et à 30 par heure en tout. Gardé 180 jours. |
+| `GET /v1/feedback?since=<ms>` | Les retours reçus depuis `since` (200 au plus, les plus récents d'abord), avec jeton : `curl -H "Authorization: Bearer $TOKEN" <adresse>/v1/feedback`. |
 | `GET /v1/stats?days=7` | Compteurs par jour et par participant, et nombre de cartes lues depuis moins de 6 h. |
 
 ## Mise en route (une fois)

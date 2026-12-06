@@ -4,13 +4,15 @@
 //   POST /v1/history  { items: [{ id, read_at, history }] }  -> { who, stored }
 //   GET  /v1/changes?since=<ms>  -> { who, now, items: [[card_id, read_at], …], more } : cartes lues depuis `since`
 //        (les plus anciennes d'abord, 5000 au plus ; `more` : il en reste, redemander depuis le dernier read_at)
+//   POST /v1/feedback  { message, contact?, version?, browser? }  -> { ok } : sans jeton, limité par adresse et par heure
+//   GET  /v1/feedback?since=<ms>  -> { items: [{ id, at, message, contact, version, browser }] } (jeton)
 //   GET  /v1/stats?days=7  -> { who, cards, days: [{ day, who, asked, served, stored }] }
 //
 // La lecture (history, changes) est ouverte à tous, sans jeton, avec une limite de débit par adresse (binding LIMIT,
 // wrangler.toml) ; rien n'est écrit pour une lecture anonyme. Déposer et lire les compteurs demandent
 // « Authorization: Bearer <jeton> » ; les jetons vivent dans le secret TOKENS (JSON { "<jeton>": "<nom>" }), jamais
 // dans le dépôt.
-import { cleanItem, cleanSale, SHINY_KEEP_DAYS, day, KEEP_DAYS, MAX_CHANGES, MAX_IDS, parseIds, parseMaxAge, parseSince, participant } from "./logic.js";
+import { cleanFeedback, cleanItem, cleanSale, FEEDBACK_KEEP_DAYS, MAX_FEEDBACK_PER_HOUR, SHINY_KEEP_DAYS, day, KEEP_DAYS, MAX_CHANGES, MAX_IDS, parseIds, parseMaxAge, parseSince, participant } from "./logic.js";
 
 // CORS : l'extension appelle le serveur sans demander d'autorisation de plus au navigateur. Pas de cookie.
 const CORS = {
@@ -124,6 +126,31 @@ async function getShiny(env, who, url, now) {
   return json({ who, now, items, more: results.length > MAX_CHANGES });
 }
 
+// Un retour de joueur : ouvert à tous (le joueur n'a pas de jeton), mais borné : limite par adresse (LIMIT, plus haut)
+// et plafond global par heure.
+async function postFeedback(env, request, now) {
+  let payload;
+  try {
+    payload = await request.json();
+  } catch (_) {
+    return json({ error: "JSON attendu" }, 400);
+  }
+  const item = cleanFeedback(payload);
+  if (!item) return json({ error: "message vide ou trop court" }, 400);
+  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM feedback WHERE at >= ?1").bind(now - 3600e3).first();
+  if (recent && recent.n >= MAX_FEEDBACK_PER_HOUR) return json({ error: "trop de retours en ce moment : réessaie plus tard" }, 429);
+  await env.DB.prepare("INSERT INTO feedback (at, message, contact, version, browser) VALUES (?1, ?2, ?3, ?4, ?5)")
+    .bind(now, item.message, item.contact, item.version, item.browser).run();
+  return json({ ok: true });
+}
+
+async function getFeedback(env, url, now) {
+  const since = Math.max(0, Math.floor(Number(url.searchParams.get("since")) || 0));
+  const { results } = await env.DB.prepare("SELECT id, at, message, contact, version, browser FROM feedback " +
+    "WHERE at > ?1 ORDER BY at DESC LIMIT 200").bind(since).all();
+  return json({ now, items: results });
+}
+
 async function getStats(env, who, url, now) {
   const days = Math.min(90, Math.max(1, Math.floor(Number(url.searchParams.get("days")) || 7)));
   const from = day(now - (days - 1) * 86400e3);
@@ -141,7 +168,8 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     const authorization = request.headers.get("authorization");
     const who = participant(tokens(env), authorization);
-    const open = request.method === "GET" && ["/v1/history", "/v1/changes", "/v1/shiny"].includes(url.pathname);
+    const open = (request.method === "GET" && ["/v1/history", "/v1/changes", "/v1/shiny"].includes(url.pathname)) ||
+      (request.method === "POST" && url.pathname === "/v1/feedback");
     // Un jeton présenté mais inconnu est refusé, même en lecture : son porteur doit le savoir.
     if (!who && (authorization || !open)) return json({ error: "jeton inconnu" }, 401);
     if (!who && env.LIMIT) {
@@ -154,6 +182,8 @@ export default {
       if (url.pathname === "/v1/history" && request.method === "POST") return await postHistory(env, who, request, now);
       if (url.pathname === "/v1/shiny" && request.method === "GET") return await getShiny(env, who, url, now);
       if (url.pathname === "/v1/shiny" && request.method === "POST") return await postShiny(env, who, request, now);
+      if (url.pathname === "/v1/feedback" && request.method === "POST") return await postFeedback(env, request, now);
+      if (url.pathname === "/v1/feedback" && request.method === "GET") return await getFeedback(env, url, now);
       if (url.pathname === "/v1/stats" && request.method === "GET") return await getStats(env, who, url, now);
       if (url.pathname === "/v1/changes" && request.method === "GET") return await getChanges(env, who, url, now);
       return json({ error: "route inconnue" }, 404);
@@ -169,6 +199,7 @@ export default {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM history WHERE read_at < ?1").bind(now - KEEP_DAYS * 86400e3),
       env.DB.prepare("DELETE FROM shiny_sales WHERE ended_at < ?1").bind(now - SHINY_KEEP_DAYS * 86400e3),
+      env.DB.prepare("DELETE FROM feedback WHERE at < ?1").bind(now - FEEDBACK_KEEP_DAYS * 86400e3),
       env.DB.prepare("DELETE FROM stats WHERE day < ?1").bind(day(now - 90 * 86400e3)),
     ]);
   },
