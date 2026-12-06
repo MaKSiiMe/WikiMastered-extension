@@ -2023,7 +2023,8 @@
   let friendReading = null; // { pseudo, pages, copies, promise }
   async function readFriend(pseudo, rarities) {
     const name = String(pseudo || "").trim();
-    if (!/^[\w.-]{1,40}$/.test(name)) throw new Error("Pseudo invalide.");
+    // Un pseudo peut contenir espaces, accents, symboles : il est encodé dans l'adresse ; seuls les caractères de contrôle sont refusés.
+    if (!/^[^\u0000-\u001f\u007f]{1,60}$/u.test(name)) throw new Error("Pseudo invalide.");
     const wanted = (Array.isArray(rarities) && rarities.length ? rarities : ["L", "UR", "SR"]).filter((r) => rank(r) >= 0);
     const known = friendCache.get(name.toLowerCase());
     if (known && Date.now() - known.at < COLLECTION_TTL_MS && wanted.every((r) => known.rarities.includes(r))) return known;
