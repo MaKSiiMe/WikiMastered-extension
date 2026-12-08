@@ -61,6 +61,7 @@
     const { [LABS_KEY]: labs } = await chrome.storage.local.get(LABS_KEY);
     return WME.labOn(labs, "openPacks");
   }
+  let flagsCleared = false; // fonction coupée : drapeaux effacés une fois, pas une écriture toutes les 5 s
 
   const loadedAt = Date.now();
   let clickedAt = 0;
@@ -94,6 +95,7 @@
       }
     } else if (event.data.type === "need-click") {
       await chrome.storage.local.set({ [FLAG_NEED_CLICK]: Date.now() }).catch(() => {});
+      flagsCleared = false; // fonction coupée : ce drapeau sera effacé au prochain tour, comme avant
     } else if (event.data.type === "pack-limited") {
       // Le site limite les ouvertures : pas de clic avant la date qu'il donne. Limite du jour sans date : on attend
       // le lendemain (minuit et 5 min, heure locale). Sans date du tout : une minute.
@@ -121,9 +123,11 @@
       // ouvrait ses paquets lui-même, et il ne voyait pas ses cartes.
       if (!(await openPacksOn())) {
         statusMessage = "Désactivé";
-        await chrome.storage.local.remove([FLAG_NEED_CLICK, FLAG_RETURN_TO]);
+        if (!flagsCleared) await chrome.storage.local.remove([FLAG_NEED_CLICK, FLAG_RETURN_TO]);
+        flagsCleared = true;
         return;
       }
+      flagsCleared = false;
       const { [FLAG_NEED_CLICK]: needClick, [FLAG_RETURN_TO]: rawRelay } =
         await chrome.storage.local.get([FLAG_NEED_CLICK, FLAG_RETURN_TO]);
 

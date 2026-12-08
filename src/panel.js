@@ -20,7 +20,12 @@ function h(tag, props, ...children) {
 // Thème clair ou sombre, celui du site (relevé par src/content.js).
 const applyTheme = (theme) => document.documentElement.classList.toggle("light", theme === "light");
 chrome.storage.local.get("wmTheme").then(({ wmTheme }) => applyTheme(wmTheme));
-chrome.storage.onChanged.addListener((changes, area) => { if (area === "local" && changes.wmTheme) applyTheme(changes.wmTheme.newValue); });
+// Changements du stockage relayés par l'arrière-plan (WME.relayChanges, src/background.js).
+const onStorage = (listener) => chrome.runtime.onMessage.addListener((message) => {
+  if (message && message.type === "storage-changed") listener(message.changes || {});
+  return undefined;
+});
+onStorage((changes) => { if (changes.wmTheme) applyTheme(changes.wmTheme.newValue); });
 
 // Rareté en pastille aux couleurs du site.
 const rar = (rarity, shiny) => h("span", { className: `rar r-${String(rarity || "").toLowerCase()}` }, `${rarity || "?"}${shiny ? " ✦" : ""}`);
@@ -186,15 +191,17 @@ async function applyPanelOff() {
   Object.entries(TABS).forEach(([key, t], i) => { nav.children[i].hidden = Boolean(t.hidden) || off.has(key); });
 }
 applyPanelOff();
-chrome.storage.onChanged.addListener((changes, area) => { if (area === "local" && changes[PANEL_OFF_KEY]) applyPanelOff(); });
+onStorage((changes) => { if (changes[PANEL_OFF_KEY]) applyPanelOff(); });
 
 function show(key) {
   tab = key;
   [...nav.children].forEach((b, i) => b.setAttribute("aria-selected", String(Object.keys(TABS)[i] === key)));
   clearInterval(timer);
   draw(true);
-  if (TABS[key].every) timer = setInterval(() => draw(false), TABS[key].every);
+  if (TABS[key].every) timer = setInterval(() => { if (!document.hidden) draw(false); }, TABS[key].every);
 }
+// Panneau caché (fenêtre réduite, autre bureau) : les rafraîchissements automatiques attendent, rattrapés au retour.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && TABS[tab] && TABS[tab].every) draw(false); });
 
 // Un dessin à la fois par onglet : un rafraîchissement automatique ne se superpose pas à un dessin en cours, mais un
 // changement d'onglet passe toujours (seul le dernier dessin demandé est affiché).
@@ -1029,6 +1036,7 @@ async function filtersView() {
     clearInterval(following);
     following = setInterval(async () => {
       if (!friendStatus.isConnected) return clearInterval(following);
+      if (document.hidden) return undefined;
       const st = await ask("panel", { action: "friendStatus" });
       if (st.ok && st.reading) friendStatus.textContent = ` lecture de ${st.reading.pseudo} : ${st.reading.pages} page(s), ${fr(st.reading.copies)} exemplaire(s)…`;
       else clearInterval(following);
@@ -1048,6 +1056,7 @@ async function filtersView() {
     clearInterval(following);
     following = setInterval(async () => {
       if (!friendStatus.isConnected) return clearInterval(following);
+      if (document.hidden) return;
       if (!showAll(await ask("panel", { action: "friendStatus" }))) { clearInterval(following); readButton.disabled = false; run(); }
     }, 1500);
   };
@@ -1362,7 +1371,7 @@ async function packsView() {
       pullsRecap(now.pulls) || h("p", { className: "muted" }, "Aucun paquet ouvert noté pour l'instant."), clickStatus(now));
   };
   await refresh(state);
-  const timer = setInterval(() => (live.isConnected ? refresh() : clearInterval(timer)), 2e3);
+  const timer = setInterval(() => (live.isConnected ? document.hidden || refresh() : clearInterval(timer)), 2e3);
   return [
     live,
     actions,
@@ -1558,7 +1567,7 @@ async function sniperView() {
     if (!r.ok) status.textContent = r.error;
     refresh();
   };
-  const timer = setInterval(() => (list.isConnected ? refresh() : clearInterval(timer)), 3e3);
+  const timer = setInterval(() => (list.isConnected ? document.hidden || refresh() : clearInterval(timer)), 3e3);
   refresh();
   return [
     h("p", { className: "muted" }, "Enchères sous la cote", info("Une page de 50 enchères à chaque clic. Les prix manquants sont lus au fil des " +
@@ -1593,7 +1602,7 @@ async function auctionsView() {
   };
   const again = h("button", { className: "act small", on: { click: () => { force = true; refresh(); } } }, "Relire");
   refresh();
-  const timer = setInterval(() => (live.isConnected ? refresh() : clearInterval(timer)), 5e3);
+  const timer = setInterval(() => (live.isConnected ? document.hidden || refresh() : clearInterval(timer)), 5e3);
   return [seg, h("p", { className: "muted" }, "Tes enchères sur le marché du site", stamp, again), live, queue,
     ...(auctionSide === "buy" ? await buyStatic() : [...(can.queue ? [await sellRuleBox()] : []), ...(can.now || can.queue ? await sellStatic(can) : [])])];
 }

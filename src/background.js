@@ -74,6 +74,18 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   return true;
 });
 
+// Changements du stockage, relayés aux onglets du site et au panneau (WME.relayChanges) : eux n'écoutent plus
+// chrome.storage.onChanged, qui leur envoyait chaque fois la valeur entière (collection, caches) en double.
+const SITE_TABS = ["https://www.wiki-masters.com/*", "https://wiki-masters.com/*"];
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  const message = { type: "storage-changed", ...WME.relayChanges(changes) };
+  chrome.tabs.query({ url: SITE_TABS })
+    .then((tabs) => tabs.forEach((t) => chrome.tabs.sendMessage(t.id, message).catch(() => {})))
+    .catch(() => {});
+  chrome.runtime.sendMessage(message).catch(() => {}); // le panneau, s'il est ouvert
+});
+
 // Clic sur l'icône (ou Alt+Maj+W) : ouvre le panneau latéral. Chrome le fait seul une fois réglé ; Firefox, par
 // sidebarAction, pendant le clic.
 // Accès par des noms entre guillemets : le validateur de Mozilla signale l'API du panneau latéral écrite en clair, alors

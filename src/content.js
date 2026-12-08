@@ -105,6 +105,18 @@
   let labs = { on: [] };
   const needLab = (id) => (labOn(labs, id) ? Promise.resolve()
     : Promise.reject(new Error("Fonction avancée désactivée (Réglages, Fonctions avancées).")));
+  // Collection en lecture seule (panneau, toutes les 2 à 10 s) : gardée en mémoire jusqu'à sa prochaine écriture
+  // (relais « storage-changed »), au lieu de relire et décoder des milliers de lignes à chaque fois. Ne jamais
+  // modifier l'objet rendu : les fonctions qui écrivent la collection la lisent par store.get.
+  let collectionMemo; // undefined : à relire
+  let collectionGen = 0; // change à chaque écriture : une lecture commencée avant n'est pas gardée
+  const collectionView = async () => {
+    if (collectionMemo !== undefined) return collectionMemo;
+    const gen = collectionGen;
+    const value = await store.get(COLLECTION_KEY, null);
+    if (gen === collectionGen) collectionMemo = value;
+    return value;
+  };
   let prices = {}; // id de carte -> { at, q: { SR: { avg, count, week } }, failed? }
   let pricesLoaded = false;
   const dirtyBuckets = new Set(); // parts du cache à écrire (savePricesSoon)
@@ -163,18 +175,28 @@
   // réservée, sous un verrou (Web Locks, commun aux onglets du site) pour que deux onglets ne prennent pas la même.
   let slowUntil = 0; // budgets divisés par deux jusqu'à cette date (refus « quota » récent)
   const factor = () => (Date.now() < slowUntil ? 0.5 : 1);
+  const VISIBLE_READS_KEY = "wmVisibleReads"; // dernière fois qu'un onglet regardé a voulu lire un prix
+  const VISIBLE_READS_MS = 30e3;
+  let visibleMarkAt = 0;
 
   async function budgetWait(route, take) {
     const r = ROUTES[route];
     const check = async () => {
       const now = Date.now();
-      const budget = readBudget(await store.get(r.readsKey, []), now, Math.floor(READ_BUDGET * factor()), READ_WINDOW_MS);
-      const burst = readBudget(await store.get(BURST_KEY, []), now, Math.floor(BURST * factor()), BURST_WINDOW_MS);
+      const saved = await chrome.storage.local.get([r.readsKey, BURST_KEY, VISIBLE_READS_KEY]);
+      // L'onglet regardé passe d'abord : tant qu'il lit, un onglet caché n'a que la moitié du budget, le reste lui
+      // est laissé.
+      const share = document.hidden && now - (Number(saved[VISIBLE_READS_KEY]) || 0) < VISIBLE_READS_MS ? 0.5 : 1;
+      const budget = readBudget(saved[r.readsKey] || [], now, Math.floor(READ_BUDGET * factor() * share), READ_WINDOW_MS);
+      const burst = readBudget(saved[BURST_KEY] || [], now, Math.max(1, Math.floor(BURST * factor() * share)), BURST_WINDOW_MS);
       r.reads = budget.stamps.length;
       const wait = Math.max(budget.wait, burst.wait);
+      if (!document.hidden && now - visibleMarkAt > VISIBLE_READS_MS / 3) { // cet onglet, regardé, attend une lecture
+        visibleMarkAt = now;
+        store.set(VISIBLE_READS_KEY, now);
+      }
       if (wait > 0 || !take) return wait;
-      await store.set(r.readsKey, [...budget.stamps, now]);
-      await store.set(BURST_KEY, [...burst.stamps, now]);
+      await chrome.storage.local.set({ [r.readsKey]: [...budget.stamps, now], [BURST_KEY]: [...burst.stamps, now] });
       r.reads += 1;
       return 0;
     };
@@ -514,6 +536,8 @@
   // Ventes shiny : seulement les nouvelles depuis la dernière fois, au plus toutes les 10 min, tous onglets confondus.
   async function syncShiny() {
     if (!sharedOn) return;
+    // La copie en mémoire suit celle des autres onglets (relais) : le carnet entier n'est relu que s'il est à rafraîchir.
+    if (Date.now() - (shinyBook.read || 0) < SHINY_SYNC_MS) return;
     let book = await store.get(SHINY_KEY, shinyBook);
     if (Date.now() - (book.read || 0) < SHINY_SYNC_MS) return;
     await store.set(SHINY_KEY, { ...book, read: Date.now() });
@@ -732,7 +756,17 @@
     const code = raw.toUpperCase().replace(/[^A-Z]/g, "");
     return raw.length <= 4 && rank(code) >= 0 ? code : "";
   };
+  // Pendant un redessin (drawBadges), la rareté de chaque tuile n'est cherchée qu'une fois : badges, bilan d'un
+  // échange et cartes de la page s'en servent tous.
+  let rarityMemo = null;
   function tileRarity(tile, entry) {
+    const memo = rarityMemo && rarityMemo.get(tile);
+    if (memo) return memo;
+    const found = findRarity(tile, entry);
+    if (rarityMemo) rarityMemo.set(tile, found);
+    return found;
+  }
+  function findRarity(tile, entry) {
     for (const el of tile.querySelectorAll("*")) {
       if (el.closest(OURS)) continue;
       const code = rarityCode(ownText(el));
@@ -754,33 +788,53 @@
     "border-radius", "font-family", "font-size", "font-weight", "line-height", "letter-spacing", "padding-top",
     "padding-right", "padding-bottom", "padding-left", "box-shadow", "text-shadow", "height", "box-sizing"];
 
-  function copyRarityStyle(badgeEl, rarityEl, tile) {
-    const from = getComputedStyle(rarityEl);
-    for (const prop of COPIED_STYLES) badgeEl.style.setProperty(prop, from.getPropertyValue(prop));
-    badgeEl.style.display = "inline-flex";
-    badgeEl.style.alignItems = "center";
-    // Centré (styles.css), à la hauteur du badge de rareté. Les positions mesurées tiennent compte d'un agrandissement
-    // au survol : on les ramène à la taille normale de la carte (offsetWidth ignore cet agrandissement).
-    const tileBox = tile.getBoundingClientRect();
-    const rarityBox = rarityEl.getBoundingClientRect();
-    const scale = tileBox.width / (tile.offsetWidth || 1) || 1;
-    const top = (rarityBox.top - tileBox.top) / scale - tile.clientTop;
-    badgeEl.style.top = `${Math.max(0, top).toFixed(1)}px`;
+  // Le style à donner au badge d'une tuile, mesuré AVANT toute écriture dans la page : mesurer après avoir écrit
+  // oblige le navigateur à recalculer toute la mise en page, une fois par carte (des centaines sur la collection).
+  // -> { styles: { propriété: valeur }, static: la tuile n'est pas positionnée }.
+  function measureBadge(tile, rarityEl) {
+    const styles = {};
+    if (rarityEl) {
+      const from = getComputedStyle(rarityEl);
+      for (const prop of COPIED_STYLES) styles[prop] = from.getPropertyValue(prop);
+      styles.display = "inline-flex";
+      styles["align-items"] = "center";
+      // Centré (styles.css), à la hauteur du badge de rareté. Les positions mesurées tiennent compte d'un agrandissement
+      // au survol : on les ramène à la taille normale de la carte (offsetWidth ignore cet agrandissement).
+      const tileBox = tile.getBoundingClientRect();
+      const rarityBox = rarityEl.getBoundingClientRect();
+      const scale = tileBox.width / (tile.offsetWidth || 1) || 1;
+      const top = (rarityBox.top - tileBox.top) / scale - tile.clientTop;
+      styles.top = `${Math.max(0, top).toFixed(1)}px`;
+    } else {
+      styles["font-size"] = `${badgeFontPx(tile).toFixed(1)}px`; // pas de badge de rareté : style par défaut (styles.css)
+    }
+    return { styles, static: getComputedStyle(tile).position === "static" };
+  }
+  // Seules les valeurs qui changent sont écrites : une page sans changement ne touche plus au style des badges.
+  function applyStyles(el, styles) {
+    for (const [prop, value] of Object.entries(styles)) if (el.style.getPropertyValue(prop) !== value) el.style.setProperty(prop, value);
   }
 
   // La carte d'un titre : son plus petit parent qui contient aussi l'illustration. C'est l'élément que le site anime au
   // survol (il grandit, se soulève) : un badge posé dedans suit l'animation.
   function findTiles() {
     const tiles = new Map();
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    // Nos propres éléments (badges, bilans) sont sautés d'un bloc, sous-arbre compris, au lieu de remonter les parents
+    // de chaque texte de la page pour le vérifier.
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.nodeType === Node.TEXT_NODE ? NodeFilter.FILTER_ACCEPT
+        : n.matches(OURS) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP),
+    });
+    const art = new Map(); // élément -> a une illustration (plusieurs titres partagent les mêmes parents)
+    const artOf = (el) => (art.has(el) ? art.get(el) : art.set(el, hasArt(el)).get(el));
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const el = node.parentElement;
-      if (!el || el.closest(OURS)) continue;
+      if (!el) continue;
       const entry = seen.get(norm(node.nodeValue));
       if (!entry) continue;
       let cur = el;
       for (let i = 0; i < 10 && cur && cur !== document.body; i++, cur = cur.parentElement) {
-        if (hasArt(cur)) {
+        if (artOf(cur)) {
           if (cur.offsetWidth <= CARD_MAX_PX && !tiles.has(cur)) tiles.set(cur, entry);
           break;
         }
@@ -800,7 +854,7 @@
   // offsetWidth ignore l'agrandissement au survol (transform) : le badge grandit avec la carte, sans recalcul.
   const badgeFontPx = (tile) => Math.max(8, Math.min(14, tile.offsetWidth / 15));
 
-  function badge(tile, entry) {
+  function badge(tile, entry, look) {
     const { rarity, shiny, el: rarityEl } = tileRarity(tile, entry);
     want(entry.id, "page", rarity);
     if (settings.images && entry.noImage === true) fillImage(tile, entry);
@@ -857,24 +911,20 @@
     if (!el) {
       el = document.createElement("span");
       el.className = "wme-badge";
-      if (getComputedStyle(tile).position === "static") tile.style.position = "relative";
+      if (look.static) tile.style.position = "relative";
       tile.append(el);
     }
+    applyStyles(el, look.styles);
     if (rarityEl) {
-      copyRarityStyle(el, rarityEl, tile);
-      el.dataset.styled = "rarity";
-    } else {
-      // Pas de badge de rareté à imiter : style par défaut (styles.css), à la taille de la carte.
-      const size = `${badgeFontPx(tile).toFixed(1)}px`;
-      if (el.style.fontSize !== size) el.style.fontSize = size;
+      if (el.dataset.styled !== "rarity") el.dataset.styled = "rarity";
+    } else if (el.dataset.styled) {
       delete el.dataset.styled;
     }
     if (el.textContent !== text) el.textContent = text;
-    el.dataset.deal = deal ? `${deal.pct > 0 ? "+" : "−"}${Math.abs(deal.pct)} %` : "";
-    el.dataset.dealKind = deal ? deal.kind : "";
-    el.title = tip;
-    el.dataset.state = state;
-    el.dataset.skewed = String(skewed);
+    const attrs = { deal: deal ? `${deal.pct > 0 ? "+" : "−"}${Math.abs(deal.pct)} %` : "", dealKind: deal ? deal.kind : "",
+      state, skewed: String(skewed) };
+    for (const [k, v] of Object.entries(attrs)) if (el.dataset[k] !== v) el.dataset[k] = v;
+    if (el.title !== tip) el.title = tip;
     return value;
   }
 
@@ -1224,7 +1274,7 @@
 
   async function interestIds() {
     const ids = new Set();
-    const collection = await store.get(COLLECTION_KEY, null);
+    const collection = await collectionView();
     if (collection) for (const row of collection.rows) if (!row[5]) ids.add(row[1]); // pas les shiny : sans prix propre
     if (wishCache) for (const w of wishCache.wishes) ids.add(w.id);
     return ids;
@@ -1696,7 +1746,7 @@
   }
 
   async function tagStatus() {
-    const cached = await store.get(COLLECTION_KEY, null);
+    const cached = await collectionView();
     const ids = cached && cached.tags ? tagIds(cached.tags) : null;
     const opts = tagOptions();
     const job = tagJob ? (({ pending, beat, ...rest }) => ({ ...rest, ready: Boolean(pending) }))(tagJob) : null;
@@ -1970,7 +2020,7 @@
         data: data && { ...data, current: quoted(data.current), others: data.others.map(quoted) } };
     }
     if (kind === "collection") {
-      const col = await store.get(COLLECTION_KEY, null);
+      const col = await collectionView();
       const copies = new Map();
       if (col) for (const r of col.rows) copies.set(r[1], (copies.get(r[1]) || 0) + r[3]);
       out.collection = {
@@ -2362,10 +2412,13 @@
 
   // ------------------------------------------------------------------ bilan, alerte paquets
   const noteDeals = (market) => locked("wme-deals", {}, async () => store.set(DEALS_KEY, recordDeals(await store.get(DEALS_KEY, null), market)));
+  // Le carnet des achats et ventes n'est relu (il peut être gros) que quand il pourrait être dû, pas chaque minute.
+  let dealsDueAt = 0;
   async function dealTick() {
-    if (settings.dealBook === false) return;
+    if (settings.dealBook === false || Date.now() < dealsDueAt) return;
     const book = await store.get(DEALS_KEY, null);
     if (!book || Date.now() - book.read >= DEALS_MS) await readMarketMine(true);
+    else dealsDueAt = book.read + DEALS_MS;
   }
 
   // Pastille sur l'icône quand le stock de paquets est plein. Le profil est relu (la même route que le site, toutes les
@@ -2510,7 +2563,7 @@
 
   async function viewsStatus() {
     const saved = await store.get(VIEWS_KEY, null);
-    const collection = await store.get(COLLECTION_KEY, null);
+    const collection = await collectionView();
     const mine = new Set(collection ? collection.rows.map((r) => collection.titles[r[1]]) : []);
     const cards = saved ? Object.entries(saved.titles).map(([title, trend]) => ({ title, trend, mine: mine.has(title) })) : [];
     return { job: viewsJob, day: saved && saved.day, read: cards.length, rising: risingCards(cards) };
@@ -2999,14 +3052,21 @@
       shownTrades = [];
       return;
     }
-    const tiles = findTiles();
-    pageTiles = new Map();
-    for (const [tile, entry] of tiles) (pageTiles.get(entry.id) || pageTiles.set(entry.id, []).get(entry.id)).push(tile);
-    shownTiles = tiles.length;
-    shownValue = tiles.reduce((sum, [tile, entry]) => sum + badge(tile, entry), 0);
-    pageCards = tiles.map(([tile, entry]) => ({ id: entry.id, title: entry.title, ...pickKeys(tileRarity(tile, entry), ["rarity", "shiny"]) }));
-    drawTrades(tiles);
-    drawTradeDraft(tiles);
+    rarityMemo = new Map();
+    try {
+      // 1. Lectures seules : tuiles, raretés, mesures. 2. Écritures. Jamais de mesure entre deux écritures.
+      const tiles = findTiles();
+      const looks = tiles.map(([tile, entry]) => measureBadge(tile, tileRarity(tile, entry).el));
+      pageTiles = new Map();
+      for (const [tile, entry] of tiles) (pageTiles.get(entry.id) || pageTiles.set(entry.id, []).get(entry.id)).push(tile);
+      shownTiles = tiles.length;
+      shownValue = tiles.reduce((sum, [tile, entry], i) => sum + badge(tile, entry, looks[i]), 0);
+      pageCards = tiles.map(([tile, entry]) => ({ id: entry.id, title: entry.title, ...pickKeys(tileRarity(tile, entry), ["rarity", "shiny"]) }));
+      drawTrades(tiles);
+      drawTradeDraft(tiles);
+    } finally {
+      rarityMemo = null;
+    }
   }
 
   // Le site est une application « une seule page » : il remplace des morceaux du DOM sans recharger. On redessine
@@ -3028,13 +3088,13 @@
   const textChangeMatters = (m) => (m.type === "characterData" ? textMatters(m.target.nodeValue) || textMatters(m.oldValue)
     : [...m.addedNodes, ...m.removedNodes].some((n) => textMatters(n.nodeValue)));
   new MutationObserver((mutations) => {
-    const changes = mutations.filter((m) => !ourChange(m));
-    if (!changes.length) return;
+    const theirs = mutations.filter((m) => !ourChange(m));
+    if (!theirs.length) return;
     if (document.hidden) {
       drawPending = true;
       return;
     }
-    if (changes.some((m) => !textOnly(m) || textChangeMatters(m))) scheduleBadges();
+    if (theirs.some((m) => !textOnly(m) || textChangeMatters(m))) scheduleBadges();
     else slowTimer ||= setTimeout(() => { slowTimer = null; scheduleBadges(); }, SLOW_DRAW_MS);
   }).observe(document.body, { childList: true, subtree: true, characterData: true, characterDataOldValue: true });
   document.addEventListener("visibilitychange", () => {
@@ -3241,8 +3301,12 @@
   }
 
   // Plusieurs onglets du site ouverts : chacun garde le journal à jour quand un autre l'écrit.
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local") return;
+  // Changements relayés par l'arrière-plan (WME.relayChanges, src/background.js) : seulement les petites clés, avec le
+  // nom des autres (collection) pour savoir que la copie en mémoire est périmée.
+  chrome.runtime.onMessage.addListener((message) => {
+    if (!message || message.type !== "storage-changed") return undefined;
+    const changes = message.changes || {};
+    if ((message.touched || []).includes(COLLECTION_KEY)) [collectionMemo, collectionGen] = [undefined, collectionGen + 1];
     const pause = changes[PAUSE_KEY] && changes[PAUSE_KEY].newValue;
     if (pause && pause.until > pausedUntil) [pausedUntil, pauseReason] = [pause.until, pause.reason || ""];
     if (changes[ROUTE_PAUSE_KEY]) applyRoutePauses(changes[ROUTE_PAUSE_KEY].newValue);
@@ -3254,6 +3318,7 @@
     if (changes[SHARED_KEY]) applySharedConfig(changes[SHARED_KEY].newValue);
     if (changes[SHINY_KEY]) shinyBook = changes[SHINY_KEY].newValue || { since: 0, sales: {}, read: 0 };
     mergeOtherTab(changes);
+    return undefined;
   });
 
   // ------------------------------------------------------------------ panneau de l'extension (src/panel.js)
@@ -3262,7 +3327,7 @@
   // clickInfo est lu depuis src/click.js via window.__wmeClickState(), car les deux scripts partagent le même
   // monde isolé (« document_idle »).
   chrome.runtime.onMessage.addListener((message, _sender, reply) => {
-    if (!message || typeof message.type !== "string") return undefined;
+    if (!message || typeof message.type !== "string" || message.type === "storage-changed") return undefined;
     if (message.type === "panel") {
       // Panneau latéral (src/panel.js) : réponse asynchrone.
       const work = message.action === "loadPrices" ? loadMissingPrices(Array.isArray(message.rarities) ? message.rarities : [])
@@ -3465,7 +3530,11 @@
     const shinyTick = () => syncShiny().catch(() => {});
     setTimeout(shinyTick, 8e3);
     setInterval(shinyTick, 60e3);
-    const everyMinute = () => { packAlertTick().catch(() => {}); dealTick().catch(() => {}); };
+    // Un onglet à la fois (les autres passent leur tour) : deux onglets ne relisent pas le profil ensemble.
+    const everyMinute = () => {
+      locked("wme-pack-alert", { ifAvailable: true }, packAlertTick).catch(() => {});
+      locked("wme-deals", { ifAvailable: true }, dealTick).catch(() => {});
+    };
     setTimeout(everyMinute, 10e3);
     setInterval(everyMinute, 60e3);
     labs = await store.get(LABS_KEY, labs);

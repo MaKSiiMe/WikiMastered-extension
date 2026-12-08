@@ -70,3 +70,18 @@ test("le content script lit la base du site par supaRead (nouveaux essais), jama
   const direct = [...source.matchAll(/\bfetch\(\s*(?:`\$\{(?:access|a)\.base\}|(?:access|a)\.base)/g)];
   assert.equal(direct.length, 2, "seuls supaRead (lectures) et supaWrite (écritures) appellent la base");
 });
+
+// Le content script et le panneau n'écoutent plus chrome.storage.onChanged : l'arrière-plan leur relaie les clés de
+// WME.RELAY_KEYS (src/lib.js). Une clé lue dans un relais mais absente de la liste n'arriverait jamais.
+test("toute clé lue dans un changement relayé est dans RELAY_KEYS", () => {
+  const WME = require("../src/lib.js");
+  const content = fs.readFileSync(path.join(__dirname, "..", "src", "content.js"), "utf8");
+  const panel = fs.readFileSync(path.join(__dirname, "..", "src", "panel.js"), "utf8");
+  const constants = Object.fromEntries([...(content + panel).matchAll(/const ([A-Z_]+_KEY) = "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+  const used = [...(content + panel).matchAll(/changes(?:\[([A-Z_]+)\]|\.(\w+))/g)].map((m) => (m[1] ? constants[m[1]] : m[2]));
+  assert.ok(used.length >= 10);
+  for (const key of used) assert.ok(WME.RELAY_KEYS.has(key), `clé non relayée : ${key}`);
+  for (const file of ["content.js", "panel.js", "click.js"]) {
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", "src", file), "utf8"), /storage\.onChanged/, file);
+  }
+});

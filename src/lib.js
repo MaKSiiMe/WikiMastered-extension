@@ -500,6 +500,22 @@ const WME = (() => {
     return out;
   }
   /**
+   * Relais des changements du stockage (src/background.js) : chrome.storage.onChanged envoie l'ancienne et la nouvelle
+   * valeur de CHAQUE clé à chaque onglet du site et au panneau, collection de plusieurs Mo comprise. Seul l'arrière-plan
+   * l'écoute ; il ne fait suivre que la nouvelle valeur des clés suivies ici (petites), et le nom des autres.
+   * -> { changes: { clé: { newValue } }, touched: [toutes les clés changées] }
+   */
+  const RELAY_KEYS = new Set(["wmPricePause", "wmRoutePause", "wmSlowUntil", "wmLimitLog", "wmPulls", "wmPullBaseline", "wmLabs",
+    "shared", "wmShiny", "wmPricesReset", "wmTheme", "wmPanelOff"]);
+  function relayChanges(changes) {
+    const out = {};
+    for (const [key, change] of Object.entries(changes || {})) {
+      if (RELAY_KEYS.has(key) || key.startsWith(PRICE_PREFIX)) out[key] = { newValue: change && change.newValue };
+    }
+    return { changes: out, touched: Object.keys(changes || {}) };
+  }
+
+  /**
    * Une part du cache écrite par un autre onglet (`incoming`), fondue dans `prices` (modifié sur place) : chaque prix
    * plus récent que le nôtre est pris, sauf s'il a plus de `keepMs`. -> { taken: nombre de prix pris, stale: la part
    * écrite n'a pas un de nos prix (ou une version plus ancienne) : à réécrire, sinon il serait perdu au rechargement }.
@@ -1718,7 +1734,7 @@ const WME = (() => {
     return { star: [...star], tags: Object.fromEntries([...tags.values()].map((t) => [t.name, [...t.copies]])), notify: [...notify.values()] };
   }
 
-  return { cleanPackRules, packRuleMatches, packRulePlan, sniperDeals, ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, SHARED_URL, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, PRICE_BUCKETS, PRICE_PREFIX, PRICE_KEYS, priceBucket, splitPrices, mergePriceBucket, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { cleanPackRules, packRuleMatches, packRulePlan, sniperDeals, ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, SHARED_URL, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, PRICE_BUCKETS, PRICE_PREFIX, PRICE_KEYS, priceBucket, splitPrices, mergePriceBucket, RELAY_KEYS, relayChanges, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

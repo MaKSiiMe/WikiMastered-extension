@@ -763,3 +763,11 @@ test("part écrite par un autre onglet : ses prix plus récents pris, les nôtre
   const again = WME.mergePriceBucket(prices, bucket, { [a]: prices[a], [b]: prices[b], [c]: prices[c] }, now, keep);
   assert.deepEqual(again, { taken: 0, stale: false });
 });
+
+test("relais du stockage : petites clés avec leur valeur, les autres par leur nom seulement", () => {
+  const big = { rows: new Array(1000).fill([1, 2, 3]) };
+  const r = WME.relayChanges({ wmLabs: { oldValue: { on: [] }, newValue: { on: ["openPacks"] } }, wmCollection: { oldValue: big, newValue: big },
+    "prices-v3:4": { newValue: { a: { at: 1 } } } });
+  assert.deepEqual(r.changes, { wmLabs: { newValue: { on: ["openPacks"] } }, "prices-v3:4": { newValue: { a: { at: 1 } } } });
+  assert.deepEqual(r.touched.sort(), ["prices-v3:4", "wmCollection", "wmLabs"]);
+});
