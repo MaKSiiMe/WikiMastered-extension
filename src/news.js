@@ -6,6 +6,9 @@
 // bouton « Activer » pour une fonction avancée (elle a son avertissement). option : réglage qu'un bouton « Activer » allume
 // (message au content script).
 const WME_NEWS = [
+  { version: "1.5.1", items: [
+    { text: "Plusieurs onglets, comptes ou navigateurs ouverts en même temps : l'extension est bien plus légère. Un onglet en arrière-plan ne redessine plus rien, et un prix lu dans un onglet sert tout de suite aux autres." },
+  ] },
   { version: "1.5.0", items: [
     { text: "Réglages, Un retour ? : une idée, un bug, une question : écris-le au développeur sans quitter l'extension (ça ne part que sur ton clic)." },
     { text: "Paquets : « Règles des paquets » : un mot du titre ou une rareté pose une étiquette, met en favori ou fait sonner une notification (paquet ouvert en auto), à chaque paquet ou sur toute ta collection d'un clic." },

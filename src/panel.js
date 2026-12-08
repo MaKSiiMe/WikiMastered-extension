@@ -2012,7 +2012,8 @@ function labWarning(lab) {
 // Tout vit dans chrome.storage.local, propre à l'extension. La sauvegarde garde ce qui ne se relit pas sur le site
 // (réglages, récap des paquets, courbe de valeur, relevé des refus) ; le cache des prix et la collection se relisent.
 const DATA = [
-  { key: "prices-v2", label: "Cache des prix", clear: true, backup: true },
+  // Le cache des prix tient sur plusieurs clés (WME.PRICE_KEYS) ; « prices-v2 » : celui d'une ancienne sauvegarde.
+  { key: "prices-v2", keys: [...WME.PRICE_KEYS, "prices-v2"], label: "Cache des prix", clear: true, backup: true },
   { key: "wmCollection", label: "Collection (relue toutes les 12 h)", clear: true, backup: false },
   { key: "wmShiny", label: "Ventes shiny reçues", clear: true, backup: false },
   { key: "wmAlerts", label: "Alertes : déjà données", clear: true, backup: false },
@@ -2038,21 +2039,25 @@ const DATA = [
 const kb = (bytes) => (bytes < 1024 ? `${bytes} o` : `${(bytes / 1024).toLocaleString("fr-FR", { maximumFractionDigits: bytes < 10240 ? 1 : 0 })} Ko`);
 
 async function dataSection() {
-  const all = await chrome.storage.local.get(DATA.map((d) => d.key));
-  const size = (key) => (all[key] === undefined ? 0 : new TextEncoder().encode(JSON.stringify(all[key])).length);
+  const keysOf = (d) => d.keys || [d.key];
+  const all = await chrome.storage.local.get(DATA.flatMap(keysOf));
+  const size = (key) => keysOf(DATA.find((d) => d.key === key))
+    .reduce((n, k) => n + (all[k] === undefined ? 0 : new TextEncoder().encode(JSON.stringify(all[k])).length), 0);
+  const present = (d) => keysOf(d).some((k) => all[k] !== undefined);
   const status = h("p", { className: "muted" });
   const rows = DATA.map((d) => h("tr", {}, h("td", {}, d.label), h("td", { className: "num" }, kb(size(d.key))),
-    h("td", {}, d.clear && all[d.key] !== undefined ? h("button", { className: "act small", on: { click: async () => {
+    h("td", {}, d.clear && present(d) ? h("button", { className: "act small", on: { click: async () => {
       if (!await dialog({ title: "Vider", lines: [`« ${d.label} »`], ok: "Vider" })) return;
-      await chrome.storage.local.remove(d.key);
-      if (d.key === "prices-v2") await chrome.storage.local.remove("wmSharedSync");
+      await chrome.storage.local.remove(keysOf(d));
+      // Prix vidés : les onglets ouverts les oublient aussi (src/content.js), sinon ils les réécriraient.
+      if (d.key === "prices-v2") await chrome.storage.local.remove("wmSharedSync").then(() => chrome.storage.local.set({ wmPricesReset: Date.now() }));
       status.textContent = "Vidé. Recharge la page du site pour qu'elle reparte de zéro.";
       draw(true);
     } } }, "Vider") : "")));
   const total = DATA.reduce((n, d) => n + size(d.key), 0);
 
   const exportData = async () => {
-    const data = await chrome.storage.local.get(DATA.filter((d) => d.backup).map((d) => d.key));
+    const data = await chrome.storage.local.get(DATA.filter((d) => d.backup).flatMap(keysOf));
     const file = new Blob([JSON.stringify({ wikimastered: chrome.runtime.getManifest().version, at: new Date().toISOString(), data }, null, 1)], { type: "application/json" });
     const link = h("a", { href: URL.createObjectURL(file), download: `wikimastered-${new Date().toISOString().slice(0, 10)}.json` });
     document.body.append(link);
@@ -2065,10 +2070,10 @@ async function dataSection() {
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text());
-      const allowed = new Set(DATA.filter((d) => d.backup).map((d) => d.key));
+      const allowed = new Set(DATA.filter((d) => d.backup).flatMap(keysOf));
       const data = Object.fromEntries(Object.entries((parsed && parsed.data) || {}).filter(([k]) => allowed.has(k)));
       if (!Object.keys(data).length) throw new Error("aucune donnée WikiMastered dans ce fichier");
-      if (!await dialog({ title: "Restaurer", lines: [`Remplacer ${Object.keys(data).length} donnée(s) par celles de la sauvegarde du ${String(parsed.at || "?").slice(0, 10)} ?`], ok: "Restaurer" })) return;
+      if (!await dialog({ title: "Restaurer", lines: [`Remplacer ${DATA.filter((d) => keysOf(d).some((k) => k in data)).length} donnée(s) par celles de la sauvegarde du ${String(parsed.at || "?").slice(0, 10)} ?`], ok: "Restaurer" })) return;
       // Une file restaurée attend un « Reprendre » : elle a pu partir d'un autre navigateur depuis la sauvegarde.
       if (data.wmSellQueue) data.wmSellQueue = { ...data.wmSellQueue, paused: "restaurée d'une sauvegarde : vérifie-la avant de reprendre" };
       await chrome.storage.local.set(data);

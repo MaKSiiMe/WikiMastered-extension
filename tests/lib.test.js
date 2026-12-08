@@ -725,3 +725,41 @@ test("vente par règle : bornes de Q-Score, note inconnue jamais vendue", () => 
   const found = WME.ruleSales(rows, {}, rule, [], price, {}, 1000).list.map((p) => p.cardId);
   assert.deepEqual([...new Set(found)], ["a"]);
 });
+
+test("cache des prix en parts : chaque carte a toujours la même part, toutes les parts sont écrites", () => {
+  const ids = Array.from({ length: 2000 }, (_, i) => `card-${i}-${(i * 7919).toString(36)}`);
+  for (const id of ids) {
+    const b = WME.priceBucket(id);
+    assert.ok(Number.isInteger(b) && b >= 0 && b < WME.PRICE_BUCKETS);
+    assert.equal(WME.priceBucket(id), b);
+  }
+  // Réparties à peu près également : aucune part ne porte plus du double de la moyenne.
+  const counts = new Array(WME.PRICE_BUCKETS).fill(0);
+  for (const id of ids) counts[WME.priceBucket(id)] += 1;
+  assert.ok(Math.max(...counts) < (2 * ids.length) / WME.PRICE_BUCKETS);
+  const prices = Object.fromEntries(ids.slice(0, 50).map((id, i) => [id, { at: i, q: {} }]));
+  const parts = WME.splitPrices(prices);
+  assert.deepEqual(Object.keys(parts), WME.PRICE_KEYS);
+  assert.deepEqual(Object.assign({}, ...Object.values(parts)), prices);
+  for (const [key, part] of Object.entries(parts)) for (const id of Object.keys(part)) assert.equal(WME.PRICE_KEYS[WME.priceBucket(id)], key);
+});
+
+test("part écrite par un autre onglet : ses prix plus récents pris, les nôtres absents la font réécrire", () => {
+  const ids = Array.from({ length: 400 }, (_, i) => `id${i}`);
+  const bucket = WME.priceBucket(ids[0]);
+  const same = ids.filter((id) => WME.priceBucket(id) === bucket);
+  const [a, b, c, d] = same;
+  const other = ids.find((id) => WME.priceBucket(id) !== bucket);
+  const now = 10 * 86400e3;
+  const keep = 7 * 86400e3;
+  const prices = { [a]: { at: now - 100 }, [b]: { at: now - 50 }, [other]: { at: now - 1 } };
+  const r = WME.mergePriceBucket(prices, bucket, { [a]: { at: now - 10 }, [b]: { at: now - 60 }, [c]: { at: now - 5 }, [d]: { at: now - keep - 1 } }, now, keep);
+  assert.equal(r.taken, 2); // a (plus récent) et c (inconnu) ; pas d (trop vieux)
+  assert.equal(prices[a].at, now - 10);
+  assert.equal(prices[b].at, now - 50); // le nôtre est plus récent : gardé…
+  assert.equal(r.stale, true); // … et la part écrite ne l'a pas : à réécrire
+  assert.equal(prices[d], undefined);
+  // La part contient tout ce qu'on a : rien à réécrire. Une autre part n'est jamais regardée.
+  const again = WME.mergePriceBucket(prices, bucket, { [a]: prices[a], [b]: prices[b], [c]: prices[c] }, now, keep);
+  assert.deepEqual(again, { taken: 0, stale: false });
+});
