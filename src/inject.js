@@ -28,10 +28,20 @@
   const buffer = [];
   let packSeq = 0;
   const forward = (message) => window.postMessage(message, location.origin);
+  // Une fois le content script à l'écoute, plus rien n'est gardé : la réserve (jusqu'à 20 réponses, parfois plusieurs
+  // Mo) restait sinon en mémoire jusqu'à la fermeture de l'onglet.
+  let listening = false;
+  const keep = (message) => {
+    if (listening) return;
+    buffer.push(message);
+    if (buffer.length > BUFFER_MAX) buffer.shift();
+  };
 
   window.addEventListener("message", (event) => {
     if (event.source === window && event.data && event.data.source === "wme-content" && event.data.type === "ready") {
       buffer.forEach(forward);
+      buffer.length = 0;
+      listening = true;
     }
   });
 
@@ -62,7 +72,7 @@
     if (!apikey || apikey === supabaseSent) return;
     supabaseSent = apikey;
     const message = { source: "wme-page", kind: "supabase", base: `${url.origin}/rest/v1/`, apikey };
-    buffer.push(message);
+    keep(message);
     forward(message);
   }
 
@@ -85,8 +95,7 @@
           .then((data) => {
             const kind = PRICE_HISTORY.test(url) ? "price-history" : SALES.test(url) ? "sales" : "";
             const message = { source: "wme-page", url, data, ...(kind ? { kind } : {}) };
-            buffer.push(message);
-            if (buffer.length > BUFFER_MAX) buffer.shift();
+            keep(message);
             forward(message);
           })
           .catch(() => {}); // pas du JSON : ignoré
@@ -94,8 +103,7 @@
         response.clone().json()
           .then((data) => {
             const message = { source: "wme-page", url, data, kind: PROFILE_URL.test(url) ? "profile" : "achievements" };
-            buffer.push(message);
-            if (buffer.length > BUFFER_MAX) buffer.shift();
+            keep(message);
             forward(message);
           })
           .catch(() => {});
@@ -128,8 +136,7 @@
             // chargement de la page) n'est plus perdu. Il porte un identifiant et une date : le content script ne note
             // jamais deux fois le même, ni un paquet vieux de plus de 30 s.
             const message = { source: "wme-click", type: "pack-opened", url, data: parsed, id: `${Date.now()}-${++packSeq}`, at: Date.now() };
-            buffer.push(message);
-            if (buffer.length > BUFFER_MAX) buffer.shift();
+            keep(message);
             forward(message);
           }
         }).catch(() => {});
