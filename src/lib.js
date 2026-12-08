@@ -480,6 +480,49 @@ const WME = (() => {
   }
 
   /**
+   * Cache des prix réparti en PRICE_BUCKETS clés de chrome.storage.local (« prices-v3:0 »…) au lieu d'une seule :
+   * une lecture ne réécrit que la part de sa carte, et chaque écriture n'est envoyée aux autres onglets
+   * (storage.onChanged, ancienne et nouvelle valeur) que pour cette part. Avec une seule clé de plusieurs Mo, chaque
+   * onglet du site recevait tout le cache à chaque seconde de lecture.
+   */
+  const PRICE_BUCKETS = 32;
+  const PRICE_PREFIX = "prices-v3:";
+  const PRICE_KEYS = Array.from({ length: PRICE_BUCKETS }, (_, i) => PRICE_PREFIX + i);
+  function priceBucket(id) {
+    let h = 0;
+    for (const ch of String(id)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+    return h % PRICE_BUCKETS;
+  }
+  /** Le cache { id: prix } réparti par clé : { « prices-v3:i »: { id: prix } }, toutes les clés présentes (vides comprises). */
+  function splitPrices(prices) {
+    const out = Object.fromEntries(PRICE_KEYS.map((k) => [k, {}]));
+    for (const [id, entry] of Object.entries(prices || {})) out[PRICE_KEYS[priceBucket(id)]][id] = entry;
+    return out;
+  }
+  /**
+   * Une part du cache écrite par un autre onglet (`incoming`), fondue dans `prices` (modifié sur place) : chaque prix
+   * plus récent que le nôtre est pris, sauf s'il a plus de `keepMs`. -> { taken: nombre de prix pris, stale: la part
+   * écrite n'a pas un de nos prix (ou une version plus ancienne) : à réécrire, sinon il serait perdu au rechargement }.
+   */
+  function mergePriceBucket(prices, bucket, incoming, now, keepMs) {
+    let taken = 0;
+    for (const [id, entry] of Object.entries(incoming || {})) {
+      if (!entry || !(now - entry.at <= keepMs)) continue;
+      const mine = prices[id];
+      if (mine && mine.at >= entry.at) continue;
+      prices[id] = entry;
+      taken += 1;
+    }
+    let stale = false;
+    for (const [id, mine] of Object.entries(prices)) {
+      if (!mine || priceBucket(id) !== bucket || !(now - mine.at <= keepMs)) continue;
+      const theirs = incoming && incoming[id];
+      if (!theirs || theirs.at < mine.at) { stale = true; break; }
+    }
+    return { taken, stale };
+  }
+
+  /**
    * Pourquoi le site refuse une requête, d'après son statut et son corps (texte ou JSON) :
    * « verification » (human_verification_required : un humain doit faire la vérification), « automation »
    * (automation_limit : quota dépassé, ~10 min), « rate » (429 : trop vite, voir Retry-After), ou null.
@@ -1675,7 +1718,7 @@ const WME = (() => {
     return { star: [...star], tags: Object.fromEntries([...tags.values()].map((t) => [t.name, [...t.copies]])), notify: [...notify.values()] };
   }
 
-  return { cleanPackRules, packRuleMatches, packRulePlan, sniperDeals, ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, SHARED_URL, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { cleanPackRules, packRuleMatches, packRulePlan, sniperDeals, ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, SHARED_URL, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, PRICE_BUCKETS, PRICE_PREFIX, PRICE_KEYS, priceBucket, splitPrices, mergePriceBucket, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

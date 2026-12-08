@@ -14,10 +14,13 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, dealProfit, ruleSales, sniperDeals, cleanPackRules, packRulePlan, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, PRICE_KEYS, PRICE_PREFIX, priceBucket, splitPrices, mergePriceBucket, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, dealProfit, ruleSales, sniperDeals, cleanPackRules, packRulePlan, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
-  const PRICES_KEY = "prices-v2";       // prix moyens du site (la 0.1 gardait un autre calcul sous « prices »)
+  // Prix moyens du site : PRICE_KEYS (« prices-v3:0 »… src/lib.js), une part du cache par clé. « prices-v2 », le
+  // cache d'un seul tenant des versions 1.5 et avant (ou d'une sauvegarde), est repris au démarrage puis effacé.
+  const PRICES_KEY = "prices-v2";
+  const PRICES_RESET_KEY = "wmPricesReset"; // date de « Relire tous les prix » / « Vider » : tous les onglets oublient
   const PRICE_TTL_MS = 6 * 3600e3;      // une cote est redemandée après 6 h (comme le bot)
   const FAILED_TTL_MS = 10 * 60e3;      // une cote illisible est réessayée après 10 min
   const RETRIES = 3;                    // erreur passagère du site (autre 403, 5xx, réseau) : 3 essais avant « ? »
@@ -103,6 +106,12 @@
   const needLab = (id) => (labOn(labs, id) ? Promise.resolve()
     : Promise.reject(new Error("Fonction avancée désactivée (Réglages, Fonctions avancées).")));
   let prices = {}; // id de carte -> { at, q: { SR: { avg, count, week } }, failed? }
+  let pricesLoaded = false;
+  const dirtyBuckets = new Set(); // parts du cache à écrire (savePricesSoon)
+  const setPrice = (id, entry) => {
+    prices[id] = entry;
+    dirtyBuckets.add(priceBucket(id));
+  };
   const seen = new Map(); // titre normalisé -> { id, title, rarities: Set, shiny: bool }
   const owned = new Map(); // id de carte -> true (on l'a) | false (on ne l'a pas), d'après le site (ownershipIn)
   const auctions = new Map(); // « carte|rareté » -> enchère du marché la plus proche de sa fin (auctionsIn), pour #16
@@ -342,7 +351,7 @@
 
   // Une lecture réussie, d'où qu'elle vienne : gardée, et déposée sur le serveur partagé.
   function remember(id, history, at) {
-    prices[id] = { at, q: quotes(history), n: totalSales(history) };
+    setPrice(id, { at, q: quotes(history), n: totalSales(history) });
     retries.delete(id);
     refused.delete(id);
     pushShared(id, history, at);
@@ -387,7 +396,7 @@
       retries.delete(id);
       const message = String(error.message || error);
       if (usable(prices[id])) refused.set(id, { until: Date.now() + FAILED_TTL_MS, error: message }); // l'ancien reste
-      else prices[id] = { at: Date.now(), q: {}, failed: message };
+      else setPrice(id, { at: Date.now(), q: {}, failed: message });
     }
     savePricesSoon();
     scheduleBadges();
@@ -478,7 +487,7 @@
     for (const [id, item] of Object.entries(items || {})) {
       const mine = prices[id];
       if (mine && !mine.failed && mine.at >= item.read_at) continue; // la nôtre est aussi récente
-      prices[id] = { at: item.read_at, q: quotes(item.history), n: totalSales(item.history), by: item.read_by };
+      setPrice(id, { at: item.read_at, q: quotes(item.history), n: totalSales(item.history), by: item.read_by });
       sharedStats.served += 1;
       taken += 1;
     }
@@ -558,13 +567,46 @@
 
   // Sauvegarde groupée : au plus une écriture par seconde, mais jamais repoussée indéfiniment (une page fermée pendant
   // la lecture des cotes garde celles déjà lues).
+  // Seules les parts du cache qui ont changé sont écrites (PRICE_KEYS, src/lib.js).
   let saveTimer = null;
   function savePricesSoon() {
     if (saveTimer) return;
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      store.set(PRICES_KEY, prices);
+      if (!dirtyBuckets.size) return;
+      const out = {};
+      for (const b of dirtyBuckets) out[PRICE_KEYS[b]] = {};
+      for (const [id, entry] of Object.entries(prices)) {
+        const key = PRICE_KEYS[priceBucket(id)];
+        if (out[key]) out[key][id] = entry;
+      }
+      dirtyBuckets.clear();
+      chrome.storage.local.set(out).catch(() => {});
     }, 1000);
+  }
+
+  // Un autre onglet a écrit une part du cache : ses prix plus récents sont pris (pas besoin de relire ces cartes
+  // ici), et la part est réécrite si elle n'a pas les nôtres.
+  function mergeOtherTab(changes) {
+    if (!pricesLoaded) return; // le démarrage lit le stockage tel qu'il est : rien à fondre avant
+    if (changes[PRICES_RESET_KEY] && changes[PRICES_RESET_KEY].newValue) {
+      prices = {};
+      refused.clear();
+      dirtyBuckets.clear();
+      scheduleBadges();
+      return;
+    }
+    let taken = 0;
+    for (const [key, change] of Object.entries(changes)) {
+      if (!key.startsWith(PRICE_PREFIX)) continue;
+      const bucket = PRICE_KEYS.indexOf(key);
+      if (bucket < 0) continue;
+      const r = mergePriceBucket(prices, bucket, change.newValue || {}, Date.now(), PRICE_KEEP_MS);
+      taken += r.taken;
+      if (r.stale) dirtyBuckets.add(bucket);
+    }
+    if (dirtyBuckets.size) savePricesSoon();
+    if (taken) scheduleBadges();
   }
 
   // Réponses de l'API recopiées par src/inject.js. On note seulement les cartes : leur prix n'est demandé que si
@@ -745,7 +787,13 @@
       }
     }
     // Une « carte » qui en contient une autre est en fait la grille (titre sans illustration à lui) : on l'écarte.
-    return [...tiles].filter(([t]) => ![...tiles.keys()].some((o) => o !== t && t.contains(o)));
+    // Chaque tuile marque celles qui la contiennent (ses ancêtres) : linéaire, là où tout comparer à tout coûtait
+    // n² sur une page de plusieurs centaines de cartes.
+    const grids = new Set();
+    for (const t of tiles.keys()) {
+      for (let up = t.parentElement; up && up !== document.body; up = up.parentElement) if (tiles.has(up)) grids.add(up);
+    }
+    return [...tiles].filter(([t]) => !grids.has(t));
   }
 
   // Taille du badge proportionnelle à la largeur de la carte : ~1/15 de la largeur, entre 8 et 14 px.
@@ -2928,8 +2976,20 @@
     holder.append(img);
   }
 
+  // Onglet caché (autre onglet devant, fenêtre réduite) : rien n'est dessiné, la page l'est en revenant. Avec
+  // plusieurs comptes ou navigateurs ouverts côte à côte, seuls les onglets regardés travaillent.
+  let drawPending = false;
+  let copiesRead = { href: "", at: 0 };
   function drawBadges() {
-    readSessionCopies();
+    if (document.hidden) {
+      drawPending = true;
+      return;
+    }
+    // Les copies du sessionStorage (jusqu'à plusieurs Mo) : relues en changeant de page, sinon au plus toutes les 5 s.
+    if (copiesRead.href !== location.href || Date.now() - copiesRead.at > 5e3) {
+      copiesRead = { href: location.href, at: Date.now() };
+      readSessionCopies();
+    }
     document.documentElement.classList.toggle("wme-hover-only", hoverOnly());
     if (!settings.badges) {
       document.querySelectorAll(OURS).forEach((b) => b.remove());
@@ -2958,9 +3018,30 @@
   const ourChange = (m) => isOurs(m.target) ||
     (m.addedNodes.length + m.removedNodes.length > 0 &&
       [...m.addedNodes, ...m.removedNodes].every((n) => n instanceof Element && n.matches(OURS)));
+  // Un texte qui change sans être un titre de carte ni une rareté (compte à rebours d'une enchère, solde, horloge) ne
+  // déplace aucun badge : redessin groupé, au plus toutes les 5 s, au lieu de chaque seconde.
+  const SLOW_DRAW_MS = 5e3;
+  let slowTimer = null;
+  const textMatters = (text) => Boolean(text) && (seen.has(norm(text)) || Boolean(rarityCode(text)));
+  const textOnly = (m) => m.type === "characterData" ||
+    [...m.addedNodes, ...m.removedNodes].every((n) => n.nodeType === Node.TEXT_NODE);
+  const textChangeMatters = (m) => (m.type === "characterData" ? textMatters(m.target.nodeValue) || textMatters(m.oldValue)
+    : [...m.addedNodes, ...m.removedNodes].some((n) => textMatters(n.nodeValue)));
   new MutationObserver((mutations) => {
-    if (!mutations.every(ourChange)) scheduleBadges();
-  }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    const changes = mutations.filter((m) => !ourChange(m));
+    if (!changes.length) return;
+    if (document.hidden) {
+      drawPending = true;
+      return;
+    }
+    if (changes.some((m) => !textOnly(m) || textChangeMatters(m))) scheduleBadges();
+    else slowTimer ||= setTimeout(() => { slowTimer = null; scheduleBadges(); }, SLOW_DRAW_MS);
+  }).observe(document.body, { childList: true, subtree: true, characterData: true, characterDataOldValue: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !drawPending) return;
+    drawPending = false;
+    scheduleBadges();
+  });
 
   // ------------------------------------------------------------------ récap des paquets ouverts
   // src/inject.js signale chaque ouverture réussie (« pack-opened », avec la réponse du site). Tous les paquets sont
@@ -3172,6 +3253,7 @@
     if (changes[LABS_KEY]) labs = changes[LABS_KEY].newValue || { on: [] };
     if (changes[SHARED_KEY]) applySharedConfig(changes[SHARED_KEY].newValue);
     if (changes[SHINY_KEY]) shinyBook = changes[SHINY_KEY].newValue || { since: 0, sales: {}, read: 0 };
+    mergeOtherTab(changes);
   });
 
   // ------------------------------------------------------------------ panneau de l'extension (src/panel.js)
@@ -3300,7 +3382,8 @@
     } else if (message.type === "reread") {
       prices = {};
       refused.clear();
-      store.set(PRICES_KEY, prices);
+      dirtyBuckets.clear();
+      chrome.storage.local.set({ ...splitPrices({}), [PRICES_RESET_KEY]: Date.now() }); // les autres onglets aussi
       sharedSkipUntil = Date.now() + SHARED_SKIP_MS;
       store.set(SYNC_KEY, null); // prix oubliés : la prochaine synchronisation reprend tout
       drawBadges();
@@ -3347,6 +3430,28 @@
   });
 
   // ------------------------------------------------------------------ démarrage
+  // Le cache des prix, toutes parts réunies ; l'ancien cache d'un seul tenant (« prices-v2 ») y est fondu puis effacé.
+  async function loadPrices() {
+    const saved = await chrome.storage.local.get([...PRICE_KEYS, PRICES_KEY]);
+    const all = {};
+    PRICE_KEYS.forEach((key, bucket) => mergePriceBucket(all, bucket, saved[key] || {}, Date.now(), Infinity));
+    const legacy = saved[PRICES_KEY];
+    if (legacy && typeof legacy === "object") {
+      for (const [id, entry] of Object.entries(legacy)) {
+        if (!entry || (all[id] && all[id].at >= entry.at)) continue;
+        all[id] = entry;
+        dirtyBuckets.add(priceBucket(id));
+      }
+      const parts = {};
+      for (const b of dirtyBuckets) parts[PRICE_KEYS[b]] = {};
+      for (const [id, entry] of Object.entries(all)) if (parts[PRICE_KEYS[priceBucket(id)]]) parts[PRICE_KEYS[priceBucket(id)]][id] = entry;
+      await chrome.storage.local.set(parts);
+      dirtyBuckets.clear();
+      await chrome.storage.local.remove(PRICES_KEY);
+    }
+    return all;
+  }
+
   const ready = (async () => {
     settings = { ...settings, ...(await store.get("settings", {})) };
     setTimeout(maybeAutoTag, 60e3);
@@ -3364,7 +3469,7 @@
     setTimeout(everyMinute, 10e3);
     setInterval(everyMinute, 60e3);
     labs = await store.get(LABS_KEY, labs);
-    prices = await store.get(PRICES_KEY, {});
+    prices = await loadPrices();
     applySharedConfig(await store.get(SHARED_KEY, null));
     const pause = await store.get(PAUSE_KEY, null);
     if (pause && pause.until > Date.now()) [pausedUntil, pauseReason] = [pause.until, pause.reason || ""];
@@ -3380,8 +3485,12 @@
       store.set(PULLS_KEY, pullLog);
     }
     for (const [id, entry] of Object.entries(prices)) {
-      if (!entry || Date.now() - entry.at > PRICE_KEEP_MS) delete prices[id];
+      if (entry && Date.now() - entry.at <= PRICE_KEEP_MS) continue;
+      delete prices[id];
+      dirtyBuckets.add(priceBucket(id));
     }
+    pricesLoaded = true;
+    savePricesSoon();
     // Restes des versions 0.x : liste des amis et cotes de la 0.1, onglet Familles, déblocage du marché.
     chrome.storage.local.remove(["friends", "prices", "wmFamilies", "wmPackSync", "wmCustomSet", "wmNeedVerify", "wmMarketTry", "wmMarketUnblock"]);
     scheduleBadges();
