@@ -92,7 +92,6 @@ Avec [WikiMastered](https://github.com/MaKSiiMe/WikiMastered) : l'extension affi
 
 - **Sniping de dernière seconde dans l'extension** : c'est le rôle du bot, côté serveur. Les mises automatiques sont entrées en fonction avancée le 09/12/2026 (enchère automatique, à la mise minimum, hors des dernières minutes), comme la vente d'une liste d'attente en 1.3.0.
 - **Relais du bot vers l'extension** (le bot demande une mise, un onglet du site la fait) : écarté le 09/12/2026, faute de canal entre le bot et l'extension ; le bot mise lui-même.
-- **Passer la vérification anti-bot** : l'extension s'arrête dessus, comme tous les outils sérieux (LeKenT1 raconte 1 905 tentatives en 77 min avant d'ajouter cet arrêt).
 - **Remplacer toute l'interface du site** (Nogze/wikimasters-enhanced), gadgets (Pong).
 
 Rappel : les règles de la communauté WikiMasters interdisent les bots et les scripts qui ouvrent des paquets, misent ou échangent à la place du joueur. L'ouverture auto des paquets, la défausse automatique et les autres actions faites à la place du joueur sont donc des fonctions avancées, coupées par défaut, une case chacune dans Réglages avec un avertissement (1.2).
