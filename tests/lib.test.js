@@ -478,7 +478,7 @@ test("fonctions avancées : actives seulement cochées", () => {
   assert.equal(WME.labOn({ unlocked: ["openPacks"], on: ["openPacks"] }, "openPacks"), true); // stockage d'avant la 1.2
   assert.equal(WME.labOn({ unlocked: ["openPacks"], on: [] }, "openPacks"), false); // débloquée avant la 1.2, pas cochée
   assert.equal(WME.labOn({ on: "openPacks" }, "openPacks"), false); // stockage abîmé
-  assert.deepEqual(WME.LABS.map((l) => l.id), ["openPacks", "discardOnOpen", "discardPanel", "sellPanel", "autoSell", "claimAchievements", "openNext"]);
+  assert.deepEqual(WME.LABS.map((l) => l.id), ["openPacks", "discardOnOpen", "discardPanel", "sellPanel", "autoSell", "autoBid", "claimAchievements", "openNext"]);
   for (const lab of WME.LABS) assert.ok(lab.label && lab.detail, lab.id);
 });
 
@@ -667,6 +667,60 @@ test("sniper : sous la cote, prix fiable, ni shiny ni mes ventes ni enchère fin
     a("f"), a("g", { endAt: now + 10e3 }), a("u")], price, "me", 25, now);
   assert.deepEqual(found.deals.map((d) => [d.id, d.pct, d.leading]), [["b", 80, true], ["a", 50, false]]);
   assert.deepEqual(found.unknown, ["u"]);
+});
+
+test("enchère automatique : règle nettoyée, plafond obligatoire, bornes", () => {
+  const r = WME.cleanBidRule({ on: true, rarities: ["sr", "x", "SR"], minPct: 200, maxBid: "", maxOpen: 0, keep: -5, minLeftMin: "abc" });
+  assert.deepEqual(r, { on: true, rarities: ["SR"], minPct: 90, maxBid: null, maxOpen: 1, keep: 0, minLeftMin: 2 });
+  assert.equal(WME.cleanBidRule(null).on, false);
+  assert.equal(WME.cleanBidRule({ on: "true" }).on, false);
+});
+
+test("enchère automatique : la plus forte remise, à la mise minimum, dans le plafond et le solde", () => {
+  const now = 1e7;
+  const a = (id, over = {}) => ({ id, cardId: id, title: id, rarity: "R", shiny: false, current: 0, base: 50, endAt: now + 10 * 60e3, seller: "x", bidder: "", ...over });
+  const price = (id) => (id === "u" ? { state: "unknown" } : { state: "price", avg: 100, sure: id !== "f" });
+  const rule = { on: true, minPct: 25, maxBid: 60 };
+  const mine = { bidding: [], balance: 1000 };
+  const list = [a("a"), a("b", { current: 30 }), a("c", { base: 90 }), a("d", { shiny: true, base: 1 }), a("e", { seller: "me", base: 1 }),
+    a("f", { base: 1 }), a("g", { base: 1, endAt: now + 60e3 }), a("h", { base: 1, bidder: "me" }), a("i", { base: 70 }), a("u")];
+  const got = WME.autoBidPick(list, price, rule, mine, "me", {}, now);
+  // b : 30 -> mise minimum 33 (+10 %), remise 67 % ; a : 50, remise 50 % ; c : 10 % ; i : au-dessus du plafond.
+  assert.deepEqual(got.pick, { id: "b", cardId: "b", title: "b", rarity: "R", amount: 33, price: 100, pct: 67, endAt: now + 10 * 60e3 });
+  assert.deepEqual(got.unknown, ["u"]);
+  // Essayée il y a moins de 10 min : on passe à la suivante.
+  assert.equal(WME.autoBidPick(list, price, rule, mine, "me", { b: now - 60e3 }, now).pick.id, "a");
+  // Solde moins la réserve sous la mise : rien.
+  assert.equal(WME.autoBidPick(list, price, { ...rule, keep: 990 }, mine, "me", {}, now).pick, null);
+  // Raretés filtrées.
+  assert.equal(WME.autoBidPick(list, price, { ...rule, rarities: ["SR"] }, mine, "me", {}, now).pick, null);
+});
+
+test("enchère automatique : jamais sans plafond, sans compte, sans solde, ni au-delà des mises en cours", () => {
+  const now = 1e7;
+  const list = [{ id: "a", cardId: "a", title: "a", rarity: "R", current: 0, base: 10, endAt: now + 10 * 60e3, seller: "x", bidder: "y" },
+    { id: "b", cardId: "b", title: "b", rarity: "R", current: 0, base: 20, endAt: now + 10 * 60e3, seller: "x", bidder: "y" }];
+  const price = () => ({ state: "price", avg: 100, sure: true });
+  const rule = { on: true, minPct: 25, maxBid: 60, maxOpen: 1 };
+  assert.equal(WME.autoBidPick(list, price, { ...rule, on: false }, { bidding: [], balance: 100 }, "me", {}, now).pick, null);
+  assert.equal(WME.autoBidPick(list, price, { ...rule, maxBid: null }, { bidding: [], balance: 100 }, "me", {}, now).pick, null);
+  assert.equal(WME.autoBidPick(list, price, rule, { bidding: [], balance: 100 }, "", {}, now).pick, null);
+  assert.equal(WME.autoBidPick(list, price, rule, { bidding: [], balance: null }, "me", {}, now).pick, null);
+  // Une mise en cours (maxOpen 1) : pas de nouvelle enchère, mais relancer celle où je suis dépassé reste permis.
+  const full = WME.autoBidPick(list, price, rule, { bidding: [{ id: "b" }], balance: 100 }, "me", {}, now);
+  assert.equal(full.pick.id, "b");
+  assert.equal(WME.autoBidPick(list, price, rule, { bidding: [{ id: "z" }], balance: 100 }, "me", {}, now).pick, null);
+});
+
+test("enchère automatique : réponse du site à une mise", () => {
+  assert.deepEqual(WME.bidOutcome(200, { current_bid: 33, bidder_balance: 967 }), { kind: "ok", amount: 33, balance: 967, message: "" });
+  assert.equal(WME.bidOutcome(400, { error: "Mise trop basse", min: 40 }).kind, "low");
+  assert.equal(WME.bidOutcome(400, { error: "Mise trop basse", min: 40 }).min, 40);
+  assert.equal(WME.bidOutcome(403, { error: "human_verification_required" }).kind, "verify");
+  assert.equal(WME.bidOutcome(429, "Too Many Requests").kind, "limit");
+  assert.equal(WME.bidOutcome(403, { error: "automation_limit" }).kind, "limit");
+  assert.equal(WME.bidOutcome(502, "<html>").kind, "unclear");
+  assert.equal(WME.bidOutcome(400, { error: "Enchère terminée" }).kind, "refused");
 });
 
 test("règles de paquet : un mot en début de mot, sans accent ni casse, et la rareté", () => {
