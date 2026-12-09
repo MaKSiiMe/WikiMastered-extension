@@ -1542,7 +1542,8 @@ const gapCell = (price, a, seller) => {
 };
 const cardCell = (a) => h("td", {}, a.title, " ", rar(a.rarity, a.shiny));
 
-// Sniper : les enchères sous la cote, lues à la demande ; « Voir » ouvre l'enchère, la mise se fait sur le site.
+// Sniper : les enchères sous la cote, lues à la demande ; un clic ouvre l'enchère, la mise se fait sur le site (ou par
+// l'enchère automatique, fonction avancée, au-dessus).
 const sniperChoice = { sort: "ending_soon", rarities: [], minPct: 25 };
 async function sniperView() {
   const list = h("div", {});
@@ -1571,7 +1572,8 @@ async function sniperView() {
   refresh();
   return [
     h("p", { className: "muted" }, "Enchères sous la cote", info("Une page de 50 enchères à chaque clic. Les prix manquants sont lus au fil des " +
-      "secondes, dans le quota habituel : les bonnes affaires s'ajoutent à mesure. Prix fiables seulement, jamais un shiny. L'extension ne mise pas.")),
+      "secondes, dans le quota habituel : les bonnes affaires s'ajoutent à mesure. Prix fiables seulement, jamais un shiny. Ici, rien n'est misé : " +
+      "seule l'enchère automatique (fonction avancée) mise à ta place.")),
     h("div", {}, ...RARITY_CODES.map((code) => h("label", { className: "inline" }, h("input", { type: "checkbox", checked: sniperChoice.rarities.includes(code),
       on: { change: (e) => { sniperChoice.rarities = e.target.checked ? [...sniperChoice.rarities, code] : sniperChoice.rarities.filter((x) => x !== code); } } }), " ", code))),
     h("label", {}, "Ordre ", h("select", { on: { change: (e) => { sniperChoice.sort = e.target.value; } } },
@@ -1582,12 +1584,74 @@ async function sniperView() {
   ];
 }
 
+// Enchère automatique (fonction avancée autoBid, src/content.js bidNext) : la règle, gardée dans wmBidRule ; un réglage
+// changé arrête la règle. L'état (pause, dernière action, mises faites) est relu toutes les 5 s.
+async function bidRuleBox() {
+  const first = await ask("panel", { action: "bidStatus" });
+  const rule = first.ok ? { ...first.rule } : WME.cleanBidRule(null);
+  const status = h("p", {});
+  const detail = h("div", {});
+  const toggle = h("button", { className: "act" });
+  const save = () => ask("panel", { action: "bidRuleSet", rule });
+  const showState = async () => {
+    const r = await ask("panel", { action: "bidStatus" });
+    if (!r.ok) { fill(detail, ...error(r)); return; }
+    const s = r.state;
+    status.className = s.paused ? "warn" : rule.on ? "good" : "muted";
+    status.textContent = s.paused ? `En pause : ${s.paused}` : rule.on
+      ? `Active : mise sur les enchères à au moins ${rule.minPct} % sous la cote, ${fr(rule.maxBid)} WB au plus par mise (page du site ouverte).` : "Arrêtée.";
+    toggle.textContent = rule.on ? "Arrêter" : "Activer";
+    fill(detail,
+      s.last ? h("p", { className: "muted" }, `Dernier passage (${time(s.last.at)}) : ${s.last.text}.`) : null,
+      s.paused ? h("button", { className: "act small", on: { click: async () => { await ask("panel", { action: "bidPause", on: false }); showState(); } } }, "Reprendre")
+        : rule.on ? h("button", { className: "act small", on: { click: async () => { await ask("panel", { action: "bidPause", on: true }); showState(); } } }, "Mettre en pause") : null,
+      s.log && s.log.length ? h("details", {}, h("summary", {}, `Mises faites (${s.log.length})`),
+        h("table", {}, ...s.log.map((b) => h("tr", { className: "link", title: "Ouvrir cette enchère", on: { click: () => goTo(`/marketplace/${encodeURIComponent(b.id)}`) } },
+          h("td", {}, b.title, " ", rar(b.rarity)), h("td", { className: "num" }, wb(b.amount)), h("td", { className: "num" }, `cote ${wb(b.price)}`),
+          h("td", { className: "num good" }, `−${b.pct} %`), h("td", { className: "num" }, time(b.at)))))) : null);
+  };
+  const changed = async () => { rule.on = false; await save(); showState(); };
+  const number = (key, placeholder, min) => h("input", { type: "number", min, step: 1, value: rule[key] ?? "", placeholder, className: "small wide-small",
+    on: { change: (e) => { rule[key] = e.target.value === "" ? null : Math.max(min, Math.round(Number(e.target.value))); changed(); } } });
+  toggle.addEventListener("click", async () => {
+    if (!rule.on) {
+      if (!rule.maxBid) { status.className = "error"; status.textContent = "Fixe d'abord un plafond par mise."; return; }
+      if (!await dialog({ title: "Enchère automatique", lines: [
+        `L'extension misera toute seule, sans autre confirmation, sur les enchères du marché ${rule.rarities.length ? `(${rule.rarities.join(", ")}) ` : ""}` +
+          `dont la mise minimum est au moins ${rule.minPct} % sous la cote fiable, ${fr(rule.maxBid)} WB au plus par mise.`,
+        `Au plus ${rule.maxOpen} mise(s) en cours à la fois ; ${rule.keep ? `${fr(rule.keep)} WB de ton solde jamais dépensés.` : "tout ton solde peut servir."}`,
+        "Une mise ne s'annule pas : si tu restes en tête, tu paies la carte. Elle tourne jusqu'à « Arrêter », avec un onglet du site ouvert."], ok: "Activer" })) return;
+    }
+    rule.on = !rule.on;
+    const saved = await save();
+    if (!saved.ok) { rule.on = false; fill(detail, ...error(saved)); }
+    showState();
+  });
+  const box = h("div", { className: "box" },
+    h("h3", {}, "Enchère automatique", info("Toutes les minutes au plus, l'extension lit la première page du marché (fin proche, raretés choisies) et mise " +
+      "sur l'enchère la plus sous sa cote, à la mise minimum du site. Prix fiables seulement : jamais un shiny, ni tes ventes, ni une enchère où tu es " +
+      "en tête, ni une enchère qui finit avant le délai choisi. Une enchère refusée n'est pas retentée avant 10 min.\nElle s'arrête (pause) si le " +
+      "site demande une vérification ou ne répond pas clairement, et attend 10 min s'il limite les requêtes.")),
+    h("div", {}, h("span", { className: "muted" }, "Raretés (aucune : toutes) : "), ...RARITY_CODES.map((code) => h("label", { className: "inline" },
+      h("input", { type: "checkbox", checked: rule.rarities.includes(code), on: { change: (e) => {
+        rule.rarities = e.target.checked ? [...rule.rarities, code] : rule.rarities.filter((x) => x !== code);
+        changed();
+      } } }), ` ${code}`))),
+    h("div", {}, "Remise d'au moins ", number("minPct", "30", 5), " % · plafond ", number("maxBid", "obligatoire", 1), " WB par mise"),
+    h("div", {}, "Au plus ", number("maxOpen", "3", 1), " mise(s) en cours · garder ", number("keep", "0", 0), " WB"),
+    h("div", {}, "Pas d'enchère qui finit dans moins de ", number("minLeftMin", "2", 1), " min"),
+    toggle, status, detail);
+  showState();
+  const timer = setInterval(() => (box.isConnected ? document.hidden || showState() : clearInterval(timer)), 5e3);
+  return box;
+}
+
 async function auctionsView() {
   const seg = h("div", { className: "seg", role: "tablist" }, ...[["buy", "Achat"], ["sell", "Vente"], ["sniper", "Sniper"], ["deals", "Bilan"]].map(([key, label]) =>
     h("button", { className: auctionSide === key ? "on" : "", role: "tab", ariaSelected: String(auctionSide === key),
       on: { click: () => { auctionSide = key; draw(true); } } }, label)));
   if (auctionSide === "deals") return [seg, ...(await dealsView())];
-  if (auctionSide === "sniper") return [seg, ...(await sniperView())];
+  if (auctionSide === "sniper") return [seg, ...(await labActive("autoBid") ? [await bidRuleBox()] : []), ...(await sniperView())];
   const live = h("div", {}, h("p", { className: "muted" }, "Lecture de tes enchères…"));
   const can = { now: await labActive("sellPanel"), queue: await labActive("autoSell") };
   const queue = h("div", {});
@@ -2028,6 +2092,8 @@ const DATA = [
   { key: "wmAlerts", label: "Alertes : déjà données", clear: true, backup: false },
   { key: "wmViews", label: "Trafic Wikipédia du jour", clear: true, backup: false },
   { key: "wmSellRule", label: "Règle de vente automatique", clear: false, backup: true },
+  { key: "wmBidRule", label: "Règle d'enchère automatique", clear: false, backup: true },
+  { key: "wmBidState", label: "Enchère automatique : enchères essayées et mises faites", clear: true, backup: false },
   { key: "wmClaim", label: "Succès : réclamation automatique", clear: false, backup: true },
   { key: "wmPriceRarities", label: "Raretés dont lire les prix", clear: false, backup: true },
   { key: "wmAdvice", label: "Seuils du conseil par carte", clear: false, backup: true },

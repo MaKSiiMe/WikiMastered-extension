@@ -824,6 +824,87 @@ const WME = (() => {
     return { deals: deals.sort((a, b) => b.pct - a.pct), unknown: [...unknown] };
   }
 
+  /**
+   * Règle de l'enchère automatique (fonction avancée autoBid), stockage wmBidRule, nettoyée : { on, rarities (vide :
+   * toutes), minPct (remise minimum sous la cote, 5 à 90), maxBid (plafond d'une mise, WB, obligatoire), maxOpen (mises
+   * en cours au plus, 1 à 20), keep (WB jamais dépensés), minLeftMin (minutes restantes au moins, 1 à 60) }.
+   */
+  function cleanBidRule(raw) {
+    const r = raw && typeof raw === "object" ? raw : {};
+    const int = (v, min, max, fallback) => {
+      const n = Math.round(Number(v));
+      return v !== null && v !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+    };
+    return {
+      on: r.on === true,
+      rarities: [...new Set((Array.isArray(r.rarities) ? r.rarities : []).map((x) => String(x).toUpperCase()).filter((x) => rank(x) >= 0))],
+      minPct: int(r.minPct, 5, 90, 30),
+      maxBid: int(r.maxBid, 1, 1e7, null),
+      maxOpen: int(r.maxOpen, 1, 20, 3),
+      keep: int(r.keep, 0, 1e9, 0),
+      minLeftMin: int(r.minLeftMin, 1, 60, 2),
+    };
+  }
+
+  /**
+   * L'enchère sur laquelle miser maintenant, d'après la règle (cleanBidRule) : sur les enchères lues au marché (comme le
+   * Sniper : auctionsIn() + { id, seller, bidder }), la plus forte remise sous la cote fiable, à la mise minimum du site.
+   * Jamais un shiny (pas de cote), ni mes ventes, ni une enchère où je suis en tête, ni une enchère essayée depuis moins
+   * de `retryMs` (tried : { enchère: date }). Rien si j'ai déjà `maxOpen` mises en cours, ou si la mise dépasse le
+   * plafond ou le solde moins la réserve. mine : { bidding: [{ id }], balance } (myMarketIn + solde lu) ; me : mon id.
+   * -> { pick: { id, cardId, title, rarity, amount, price, pct, endAt } | null, reason, unknown: [cartes sans prix] }
+   */
+  function autoBidPick(list, priceInfo, rule, mine, me, tried = {}, now = Date.now(), retryMs = 10 * 60e3) {
+    const r = cleanBidRule(rule);
+    if (!r.on) return { pick: null, reason: "règle arrêtée", unknown: [] };
+    if (!r.maxBid) return { pick: null, reason: "plafond de mise manquant", unknown: [] };
+    if (!me) return { pick: null, reason: "compte inconnu (connecte-toi au site)", unknown: [] };
+    const balance = mine && Number.isFinite(mine.balance) ? mine.balance : null;
+    if (balance === null) return { pick: null, reason: "solde illisible", unknown: [] };
+    const bidding = new Set(((mine && mine.bidding) || []).map((a) => a.id));
+    const budget = Math.min(r.maxBid, balance - r.keep);
+    const unknown = new Set();
+    let best = null;
+    for (const a of list || []) {
+      if (!a || !a.id || a.shiny || a.seller === me || a.bidder === me) continue;
+      if (r.rarities.length && !r.rarities.includes(a.rarity)) continue;
+      if (!(a.endAt - now > r.minLeftMin * 60e3)) continue;
+      if (now - (Number(tried[a.id]) || 0) < retryMs) continue;
+      if (!bidding.has(a.id) && bidding.size >= r.maxOpen) continue; // relancer une mise dépassée reste permis
+      const info = priceInfo(a.cardId, a.rarity) || { state: "unknown" };
+      if (info.state === "unknown") { unknown.add(a.cardId); continue; }
+      if (info.state !== "price" || !info.sure || !(info.avg > 0)) continue;
+      const amount = minBid(a);
+      if (!(amount > 0) || amount > budget) continue;
+      const pct = Math.round((1 - amount / info.avg) * 100);
+      if (pct < r.minPct) continue;
+      if (!best || pct > best.pct || (pct === best.pct && a.endAt < best.endAt)) {
+        best = { id: a.id, cardId: a.cardId, title: a.title, rarity: a.rarity, amount, price: info.avg, pct, endAt: a.endAt };
+      }
+    }
+    const reason = best ? "" : bidding.size >= r.maxOpen ? `déjà ${bidding.size} mise(s) en cours` : budget < 1 ? "solde trop bas" : "rien sous la cote avec cette remise";
+    return { pick: best, reason, unknown: [...unknown] };
+  }
+
+  /**
+   * Réponse du site à une mise (POST /api/marketplace/{id}/bid). Réussie : { current_bid, bidder_balance }. Refus :
+   * { error, min? } (min : la mise minimum du moment), vérification humaine, limite. -> { kind: "ok" | "low" | "verify" |
+   * "limit" | "refused" | "unclear", amount?, balance?, min?, message }. « unclear » : erreur serveur, la mise a peut-être eu lieu.
+   */
+  function bidOutcome(status, body) {
+    const data = body && typeof body === "object" ? body : {};
+    const message = String(data.error || data.message || (typeof body === "string" ? body.slice(0, 200) : "") || `HTTP ${status}`);
+    if (status >= 200 && status < 300 && !data.error) {
+      return { kind: "ok", amount: Number(data.current_bid) || null, balance: Number.isFinite(Number(data.bidder_balance)) ? Number(data.bidder_balance) : null, message: "" };
+    }
+    const limit = siteLimit(status, body);
+    if (limit === "verification") return { kind: "verify", message: "le site demande une vérification humaine" };
+    if (limit) return { kind: "limit", message: limit === "rate" ? "trop de requêtes (429)" : "limite d'automatisation du site" };
+    if (Number(data.min) > 0) return { kind: "low", min: Number(data.min), message };
+    if (status >= 500 || !status) return { kind: "unclear", message };
+    return { kind: "refused", message };
+  }
+
   function filterCollection(rows, titles, priceInfo, criteria = {}, tagsOf = () => [], isMine = () => undefined, isWished = () => false) {
     const groups = new Map();
     const perCard = new Map();
@@ -1367,6 +1448,8 @@ const WME = (() => {
       detail: "Bouton « Vendre » (onglets Filtres et Enchères) : met une carte (ni favorite ni shiny) aux enchères sur le marché du site." },
     { id: "autoSell", label: "Vente automatique (liste d'attente)",
       detail: "Les cartes de ta liste d'attente (onglet Enchères, Vente) sont mises aux enchères dès qu'un créneau de vente se libère, sans confirmation. Il faut un onglet du site ouvert." },
+    { id: "autoBid", label: "Enchère automatique",
+      detail: "Selon ta règle (onglet Enchères, Sniper), l'extension mise toute seule, à la mise minimum du site, sur les enchères du marché sous la cote fiable d'au moins la remise choisie, sans confirmation. Plafond par mise et nombre de mises en cours bornés ; jamais un shiny. Il faut un onglet du site ouvert. Une mise est définitive." },
     { id: "claimAchievements", label: "Réclamer les succès",
       detail: "Bouton « Tout réclamer » (onglet Collection) et, en option, réclamation toute seule des récompenses des succès débloqués." },
     { id: "openNext", label: "Ouvrir le paquet suivant depuis le panneau",
@@ -1734,7 +1817,7 @@ const WME = (() => {
     return { star: [...star], tags: Object.fromEntries([...tags.values()].map((t) => [t.name, [...t.copies]])), notify: [...notify.values()] };
   }
 
-  return { cleanPackRules, packRuleMatches, packRulePlan, sniperDeals, ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, SHARED_URL, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, PRICE_BUCKETS, PRICE_PREFIX, PRICE_KEYS, priceBucket, splitPrices, mergePriceBucket, RELAY_KEYS, relayChanges, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { cleanPackRules, packRuleMatches, packRulePlan, sniperDeals, cleanBidRule, autoBidPick, bidOutcome, ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, SHARED_URL, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, PRICE_BUCKETS, PRICE_PREFIX, PRICE_KEYS, priceBucket, splitPrices, mergePriceBucket, RELAY_KEYS, relayChanges, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

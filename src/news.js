@@ -6,6 +6,9 @@
 // bouton « Activer » pour une fonction avancée (elle a son avertissement). option : réglage qu'un bouton « Activer » allume
 // (message au content script).
 const WME_NEWS = [
+  { version: "1.7.0", items: [
+    { text: "Enchères, Sniper : « Enchère automatique » (fonction avancée) mise toute seule, à la mise minimum, sur les enchères sous la cote, selon ta règle : raretés, remise, plafond par mise, nombre de mises en cours et WB à garder." },
+  ] },
   { version: "1.6.0", items: [
     { text: "Badges : les pages pleines de cartes (collection, marché) restent fluides, même avec des comptes à rebours qui tournent." },
     { text: "Panneau : il ne travaille plus quand la fenêtre est réduite, et l'onglet Page se rafraîchit sans relire toute ta collection." },

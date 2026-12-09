@@ -67,6 +67,7 @@ Ce que les premiers joueurs demanderont, puis :
 - [x] ~~Confort à trier après essai de Toolbox : pastille du thème, favori et étiquettes pendant la révélation, récap dans la marge, son de notification, raccourcis de la popup.~~ Abandonné : Toolbox a cessé son activité (décembre 2026) après les réprimandes et bannissements de l'équipe du site ; il n'y a plus rien à essayer. [#53](https://github.com/MaKSiiMe/WikiMastered-extension/issues/53)
 - [x] Prix partagés pour tous : chacun reçoit les prix du serveur sans jeton, adresse préremplie et activation en un clic ; le dépôt reste réservé aux jetons, ajoutés à la main. [#85](https://github.com/MaKSiiMe/WikiMastered-extension/issues/85)
 - [ ] Guilde : les enchères des cartes souhaitées par la guilde (route du site à relever).
+- [x] Enchère automatique, en fonction avancée : mise à la mise minimum sur les enchères du marché sous la cote fiable, selon une règle (remise, plafond par mise obligatoire, mises en cours, réserve de WB), avec pause sur vérification du site. Décision du 09/12/2026.
 - [x] Chrome Web Store (compte développeur payant, 5 $). [#29](https://github.com/MaKSiiMe/WikiMastered-extension/issues/29)
 - [ ] Version signée pour Firefox (AMO, gratuit). [#30](https://github.com/MaKSiiMe/WikiMastered-extension/issues/30)
 
@@ -89,7 +90,8 @@ Avec [WikiMastered](https://github.com/MaKSiiMe/WikiMastered) : l'extension affi
 
 ## Pas prévu
 
-- **Sniping et mises auto dans l'extension** : c'est le rôle du bot, côté serveur ; ce sont aussi les fonctions qui exposent le plus le compte. La vente d'une liste d'attente est entrée en 1.3.0, à la demande de joueurs, en fonction avancée.
+- **Sniping de dernière seconde dans l'extension** : c'est le rôle du bot, côté serveur. Les mises automatiques sont entrées en fonction avancée le 09/12/2026 (enchère automatique, à la mise minimum, hors des dernières minutes), comme la vente d'une liste d'attente en 1.3.0.
+- **Relais du bot vers l'extension** (le bot demande une mise, un onglet du site la fait) : écarté le 09/12/2026, faute de canal entre le bot et l'extension ; le bot mise lui-même.
 - **Passer la vérification anti-bot** : l'extension s'arrête dessus, comme tous les outils sérieux (LeKenT1 raconte 1 905 tentatives en 77 min avant d'ajouter cet arrêt).
 - **Remplacer toute l'interface du site** (Nogze/wikimasters-enhanced), gadgets (Pong).
 

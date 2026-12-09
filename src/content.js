@@ -14,7 +14,7 @@
   if (window.__wmeContent) return;
   window.__wmeContent = true;
 
-  const { rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, PRICE_KEYS, PRICE_PREFIX, priceBucket, splitPrices, mergePriceBucket, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, dealProfit, ruleSales, sniperDeals, cleanPackRules, packRulePlan, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
+  const { cleanBidRule, autoBidPick, bidOutcome, rank, norm, quotes, reliable, MIN_SALES, currentWeek, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, PRICE_KEYS, PRICE_PREFIX, priceBucket, splitPrices, mergePriceBucket, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, RARITIES, addDailyValue, countSince, addLimitEvent, siteLimit, wb, labOn, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, auctionAlerts, titleStatus, retitle, wishListings, viewTrend, risingCards, encodeInterest, decodeInterest, balancedOffer, dealProfit, ruleSales, sniperDeals, cleanPackRules, packRulePlan, tagKey, themeTargets, hierarchy, themeMatches, pickThemes, gifFile, copiesByCard, tagPlan } = WME;
 
   // ------------------------------------------------------------------ réglages
   // Prix moyens du site : PRICE_KEYS (« prices-v3:0 »… src/lib.js), une part du cache par clé. « prices-v2 », le
@@ -72,6 +72,11 @@
   const SELL_LIMIT_MS = 10 * 60e3;      // le site limite les requêtes : nouvel essai dans 10 min
   const SELL_COLLECTION_MS = 10 * 60e3; // collection relue avant une vente si elle a plus de 10 min
   const SELL_TRIES = 3;                 // refus explicites de suite avant de mettre la file en pause
+  const BID_RULE_KEY = "wmBidRule";     // enchère automatique : la règle (cleanBidRule, src/lib.js), écrite par le panneau
+  const BID_KEY = "wmBidState";         // enchère automatique : { paused, nextAt, tried: { enchère: date }, last, log }
+  const BID_TICK_MS = 20e3;             // la règle est regardée toutes les 20 s…
+  const BID_CHECK_MS = 60e3;            // … mais le marché relu au plus une fois par minute, tous onglets confondus
+  const BID_LIMIT_MS = 10 * 60e3;       // le site limite les requêtes : nouvel essai dans 10 min
   const SHARED_KEY = "shared";          // prix partagés : { on, token } (panneau, src/background.js)
   const SHARED_RECHECK_MS = 2 * 60e3;   // une carte absente du cache partagé y est redemandée après 2 min
   const SHARED_PUSH_MS = 3e3;           // lectures déposées par lots, au plus toutes les 3 s
@@ -2410,6 +2415,91 @@
 
   const sellTick = () => locked("wme-sell-run", { ifAvailable: true }, sellNext).catch(() => {});
 
+  // ------------------------------------------------------------------ enchère automatique (fonction avancée autoBid) :
+  // selon la règle du panneau (wmBidRule), une mise à la fois, à la mise minimum du site, sur l'enchère du marché la plus
+  // sous sa cote fiable (autoBidPick, src/lib.js). Un seul onglet à la fois (verrou, et nextAt réservé dans le
+  // stockage) ; l'enchère est notée comme essayée AVANT l'envoi, pour ne jamais miser deux fois sur un doute. Une
+  // vérification humaine ou une réponse floue du site met la règle en pause ; une limite la fait attendre 10 min.
+  const emptyBid = () => ({ paused: "", nextAt: 0, tried: {}, last: null, log: [] });
+  const readBid = async () => ({ ...emptyBid(), ...(await store.get(BID_KEY, {})) });
+  const updateBid = (change) => locked("wme-bid-write", {}, async () => {
+    const b = await readBid();
+    const out = change(b);
+    await store.set(BID_KEY, b);
+    return out;
+  });
+  const bidNote = (text) => updateBid((b) => { b.last = { at: Date.now(), text }; });
+
+  async function bidNext() {
+    if (!labOn(labs, "autoBid") || currentPauses().length) return;
+    const rule = cleanBidRule(await store.get(BID_RULE_KEY, null));
+    const state = await readBid();
+    if (!rule.on || state.paused || Date.now() < state.nextAt) return;
+    await updateBid((b) => { b.nextAt = Date.now() + BID_CHECK_MS; }); // réservé : un autre onglet ne regarde pas en même temps
+    let found;
+    let mine;
+    let me;
+    try {
+      const access = await store.get(SUPABASE_KEY, null);
+      me = access ? (await session(access.base).catch(() => ({}))).userId || "" : "";
+      mine = await readMarketMine(true);
+      const query = `limit=50&sort=ending_soon${rule.rarities.map((r) => `&rarity=${r}`).join("")}`;
+      ({ found } = await readMarketPage(1, query));
+    } catch (error) {
+      if (error && error.limited) await updateBid((b) => { b.nextAt = Date.now() + BID_LIMIT_MS; });
+      await bidNote(`lecture du marché impossible : ${String((error && error.message) || error)}`);
+      return;
+    }
+    const tried = Object.fromEntries(Object.entries(state.tried || {}).filter(([, at]) => Date.now() - at < 86400e3));
+    const { pick, reason, unknown } = autoBidPick(found, cardPriceInfo, rule, mine, me, tried);
+    for (const id of unknown.slice(0, 40)) want(id, "background");
+    if (!pick) { await bidNote(reason); return; }
+    // Noté avant l'envoi ; la règle peut avoir été arrêtée entre-temps.
+    const go = await updateBid((b) => {
+      if (b.paused || !labOn(labs, "autoBid")) return false;
+      b.tried = { ...tried, [pick.id]: Date.now() };
+      return true;
+    });
+    if (!go || !cleanBidRule(await store.get(BID_RULE_KEY, null)).on) return;
+    let outcome;
+    try {
+      const response = await siteFetch(`${location.origin}/api/marketplace/${encodeURIComponent(pick.id)}/bid`, {
+        method: "POST", credentials: "include", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ amount: pick.amount }),
+      });
+      const text = await response.text().catch(() => "");
+      let body = text;
+      try { body = JSON.parse(text); } catch (_) { /* réponse non JSON : gardée en texte */ }
+      outcome = bidOutcome(response.status, body);
+    } catch (error) {
+      outcome = { kind: "unclear", message: String((error && error.message) || error) };
+    }
+    const label = `« ${pick.title} » ${pick.rarity}`;
+    await updateBid((b) => {
+      if (outcome.kind === "ok") {
+        b.log = [{ at: Date.now(), id: pick.id, title: pick.title, rarity: pick.rarity, amount: outcome.amount || pick.amount, price: pick.price, pct: pick.pct }, ...b.log].slice(0, 20);
+        b.last = { at: Date.now(), text: `mise de ${wb(outcome.amount || pick.amount)} WB sur ${label} (cote ${wb(pick.price)} WB)` };
+      } else if (outcome.kind === "verify") {
+        b.paused = `${label} : ${outcome.message}. Fais-la sur le site, puis reprends.`;
+      } else if (outcome.kind === "unclear") {
+        b.paused = `${label} : pas de réponse claire du site (${outcome.message}). Vérifie tes mises avant de reprendre.`;
+      } else {
+        if (outcome.kind === "limit") b.nextAt = Date.now() + BID_LIMIT_MS;
+        b.last = { at: Date.now(), text: `${label} refusée : ${outcome.message}${outcome.min ? ` (minimum ${wb(outcome.min)} WB)` : ""}` };
+      }
+    });
+    if (outcome.kind === "ok") {
+      mineCache = null;
+      window.dispatchEvent(new CustomEvent("wikimasters:wikibidous-balance-refresh"));
+    }
+  }
+
+  async function bidStatus() {
+    return { rule: cleanBidRule(await store.get(BID_RULE_KEY, null)), state: await readBid() };
+  }
+
+  const bidTick = () => locked("wme-bid-run", { ifAvailable: true }, bidNext).catch(() => {});
+
   // ------------------------------------------------------------------ bilan, alerte paquets
   const noteDeals = (market) => locked("wme-deals", {}, async () => store.set(DEALS_KEY, recordDeals(await store.get(DEALS_KEY, null), market)));
   // Le carnet des achats et ventes n'est relu (il peut être gros) que quand il pourrait être dû, pas chaque minute.
@@ -2900,8 +2990,26 @@
   }
 
   // ------------------------------------------------------------------ Sniper : le marché n'est lu qu'à la demande, une page
-  // de 50 enchères par clic (la route de la page Marché) ; les prix manquants rejoignent la file habituelle. Aucune mise.
+  // de 50 enchères par clic (la route de la page Marché) ; les prix manquants rejoignent la file habituelle. Le Sniper ne
+  // mise pas : seule l'enchère automatique (bidNext, plus haut) le fait.
   let sniper = { list: [], page: 0, hasMore: false, query: "", at: 0, loading: false, error: "" };
+
+  // Une page de 50 enchères du marché (la route de la page Marché), pour le Sniper et l'enchère automatique.
+  // -> { found: [auctionsIn() + { id, seller, bidder }], hasMore } ; une limite du site est signalée par error.limited.
+  async function readMarketPage(page, query) {
+    const response = await siteFetch(`${location.origin}/api/marketplace?page=${page}&${query}`, { credentials: "include" });
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      const limited = Boolean(siteLimit(response.status, body));
+      throw Object.assign(new Error(limited ? "le site limite les lectures : réessaie dans quelques minutes" : `marché refusé par le site (HTTP ${response.status})`), { limited });
+    }
+    const data = await response.json();
+    const found = (data.auctions || []).flatMap((raw) => {
+      const [a] = auctionsIn({ auctions: [raw] });
+      return a && raw.id ? [{ ...a, id: String(raw.id), seller: String(raw.seller_id || ""), bidder: String(raw.current_bidder_id || "") }] : [];
+    });
+    return { found, hasMore: Boolean(data.hasMore) };
+  }
 
   async function sniperRead({ sort, rarities, more }) {
     if (sniper.loading) return;
@@ -2911,18 +3019,9 @@
     const next = more && query === sniper.query ? sniper.page + 1 : 1;
     sniper = { ...sniper, loading: true, error: "", query, list: next === 1 ? [] : sniper.list };
     try {
-      const response = await siteFetch(`${location.origin}/api/marketplace?page=${next}&${query}`, { credentials: "include" });
-      if (!response.ok) {
-        const body = await response.text().catch(() => "");
-        throw new Error(siteLimit(response.status, body) ? "le site limite les lectures : réessaie dans quelques minutes" : `marché refusé par le site (HTTP ${response.status})`);
-      }
-      const data = await response.json();
-      const found = (data.auctions || []).flatMap((raw) => {
-        const [a] = auctionsIn({ auctions: [raw] });
-        return a && raw.id ? [{ ...a, id: String(raw.id), seller: String(raw.seller_id || ""), bidder: String(raw.current_bidder_id || "") }] : [];
-      });
+      const { found, hasMore } = await readMarketPage(next, query);
       const ids = new Set(sniper.list.map((a) => a.id));
-      sniper = { ...sniper, list: [...sniper.list, ...found.filter((a) => !ids.has(a.id))], page: next, hasMore: Boolean(data.hasMore), at: Date.now() };
+      sniper = { ...sniper, list: [...sniper.list, ...found.filter((a) => !ids.has(a.id))], page: next, hasMore, at: Date.now() };
       for (const a of found) if (!a.shiny && cardPriceInfo(a.cardId, a.rarity).state === "unknown") want(a.cardId, "page", a.rarity);
     } catch (error) {
       sniper.error = String((error && error.message) || error);
@@ -3354,6 +3453,10 @@
         : message.action === "tagStatus" ? tagStatus().then((data) => ({ ok: true, ...data }))
         : message.action === "sniperRead" ? Promise.resolve().then(() => { sniperRead(message); return { ok: true }; })
         : message.action === "sniperStatus" ? sniperStatus(message.minPct).then((data) => ({ ok: true, ...data }))
+        : message.action === "bidStatus" ? bidStatus().then((data) => ({ ok: true, ...data }))
+        : message.action === "bidRuleSet" ? needLab("autoBid").then(() => store.set(BID_RULE_KEY, cleanBidRule(message.rule)))
+          .then(() => updateBid((b) => { b.nextAt = 0; })).then(() => ({ ok: true }))
+        : message.action === "bidPause" ? updateBid((b) => { b.paused = message.on ? "en pause à ta demande" : ""; b.nextAt = 0; }).then(() => ({ ok: true }))
         : message.action === "discardSelected" ? needLab("discardPanel").then(() => discardSelected(message.copies)).then((data) => ({ ok: true, ...data }))
         : message.action === "packRulesPreview" ? packRulesPreview().then((data) => ({ ok: true, ...data }))
         : message.action === "packRulesApply" ? packRulesApply().then((job) => ({ ok: true, job }))
@@ -3522,6 +3625,7 @@
     setTimeout(maybeAutoTag, 60e3);
     setInterval(maybeAutoTag, 10 * 60e3);
     setInterval(sellTick, SELL_TICK_MS);
+    setInterval(bidTick, BID_TICK_MS);
     setTimeout(claimTick, 30e3);
     setInterval(claimTick, 60e3);
     setTimeout(alertTick, 15e3);

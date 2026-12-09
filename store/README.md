@@ -65,7 +65,7 @@ Politique de confidentialité : `https://github.com/MaKSiiMe/WikiMastered-extens
 Le champ est petit (le texte d'un ami y a été coupé, l'extension est quand même passée) : ce bloc tient en moins de 500 caractères.
 
 ```
-Extension non officielle pour le jeu wiki-masters.com (compte gratuit à créer sur le site). Connecté, ouvrir la page Marché ou Collection : un badge de prix apparaît sur chaque carte. L'icône de l'extension ouvre le panneau latéral (Collection, Filtres, Souhaits…). Rien n'agit sur le compte par défaut. Les fonctions qui agissent (ouverture des paquets, défausse, vente) : Réglages > Fonctionnalités > Fonctions avancées, cocher, accepter l'avertissement.
+Extension non officielle pour le jeu wiki-masters.com (compte gratuit à créer sur le site). Connecté, ouvrir la page Marché ou Collection : un badge de prix apparaît sur chaque carte. L'icône de l'extension ouvre le panneau latéral (Collection, Filtres, Souhaits…). Rien n'agit sur le compte par défaut. Les fonctions qui agissent (ouverture des paquets, défausse, vente, enchère) : Réglages > Fonctionnalités > Fonctions avancées, cocher, accepter l'avertissement.
 ```
 
 ## Firefox, addons.mozilla.org (#30)
@@ -89,6 +89,6 @@ Extension non officielle pour le jeu wiki-masters.com (compte gratuit à créer 
 
 ## Fonctions avancées
 
-Les règles de la communauté Wiki Masters interdisent les scripts qui jouent à la place du joueur. Depuis la 1.0, tout ce qui agit sur le compte à sa place (ouverture auto des paquets, défausse, mise en vente, vente automatique) est coupé par défaut : chaque fonction s'active par sa case dans les Réglages, après un avertissement (extension non officielle, règles du site, responsabilité du joueur). Décision du 26/11/2026 : on les envoie aux boutiques, décrites dans la fiche (paragraphe « Fonctions avancées ») et dans les instructions de test, comme d'autres extensions du jeu déjà publiées qui automatisent aussi.
+Les règles de la communauté Wiki Masters interdisent les scripts qui jouent à la place du joueur. Depuis la 1.0, tout ce qui agit sur le compte à sa place (ouverture auto des paquets, défausse, mise en vente, vente automatique, enchère automatique) est coupé par défaut : chaque fonction s'active par sa case dans les Réglages, après un avertissement (extension non officielle, règles du site, responsabilité du joueur). Décision du 26/11/2026 : on les envoie aux boutiques, décrites dans la fiche (paragraphe « Fonctions avancées ») et dans les instructions de test, comme d'autres extensions du jeu déjà publiées qui automatisent aussi. Décision du 09/12/2026 : l'enchère automatique les rejoint ; la fiche ne dit plus « L'extension ne mise jamais ».
 
 Les deux écritures de la 1.1 (retrait des souhaits possédés, étiquettes automatiques) ne jouent pas à la place du joueur : ce sont des options ordinaires, coupées par défaut.
