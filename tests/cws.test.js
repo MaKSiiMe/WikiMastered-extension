@@ -51,3 +51,12 @@ test("archive refusée par le store : l'envoi échoue", async () => {
   fs.writeFileSync(zip, "PK");
   await assert.rejects(upload(config(ENV), "tok", zip, { http: async () => reply(200, { uploadState: "FAILURE" }) }), /refusée/);
 });
+
+test("code d'autorisation : lu dans l'adresse de retour, encodée ou non, ou collé seul", () => {
+  const { codeFrom } = require("../tools/cws-auth.js");
+  assert.equal(codeFrom("http://127.0.0.1:4321/?code=4%2F0AbC-d_e&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fchromewebstore"), "4/0AbC-d_e");
+  assert.equal(codeFrom("http://localhost/?code=4/0AbC&scope=x"), "4/0AbC");
+  assert.equal(codeFrom("4%2F0AbC&scope=x"), "4/0AbC");
+  assert.equal(codeFrom("  4/0AbC  "), "4/0AbC");
+  assert.throws(() => codeFrom("http://127.0.0.1:4321/?error=access_denied"), /access_denied/);
+});

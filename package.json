@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test",
     "build": "node tools/build.js",
-    "cws": "node tools/cws.js"
+    "cws": "node tools/cws.js",
+    "cws-auth": "node tools/cws-auth.js"
   },
   "license": "MIT"
 }
