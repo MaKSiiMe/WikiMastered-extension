@@ -70,6 +70,43 @@ test("lecture ouverte sans jeton et sans écriture ; dépôt et compteurs au jet
   assert.equal((await call("/v1/history?ids=a", { headers: { authorization: "Bearer s3cr3t" } })).status, 200); // pas de limite au jeton
 });
 
+test("compteurs : cumulés en mémoire, une écriture par minute au plus, et jamais bloquants", async () => {
+  const { default: worker, STATS_FLUSH_MS } = await import("../server/src/worker.js?compteurs");
+  const batches = [];
+  let refuse = false;
+  const statement = { bind: (...args) => ({ ...statement, args }), all: async () => ({ results: [] }), first: async () => ({ n: 0 }) };
+  const env = {
+    TOKENS: '{"s3cr3t":"moi"}',
+    DB: { prepare: () => statement, batch: async (list) => { if (refuse) throw new Error("D1 : écritures bloquées"); batches.push(list); return []; } },
+  };
+  const waits = [];
+  const ctx = { waitUntil: (p) => waits.push(p) };
+  const auth = { headers: { authorization: "Bearer s3cr3t" } };
+  const realNow = Date.now;
+  let clock = 1_800_000_000_000;
+  Date.now = () => clock;
+  try {
+    refuse = true;
+    assert.equal((await worker.fetch(new Request("https://x.test/v1/history?ids=a,b", auth), env, ctx)).status, 200);
+    await Promise.all(waits);
+    assert.equal(batches.length, 0); // refusée : la lecture répond quand même, les compteurs attendent
+    refuse = false;
+    for (let i = 0; i < 5; i++) {
+      clock += 1000;
+      assert.equal((await worker.fetch(new Request("https://x.test/v1/history?ids=a", auth), env, ctx)).status, 200);
+    }
+    await Promise.all(waits);
+    assert.equal(batches.length, 0); // moins d'une minute : rien d'écrit
+    clock += STATS_FLUSH_MS;
+    await worker.fetch(new Request("https://x.test/v1/history?ids=c", auth), env, ctx);
+    await Promise.all(waits);
+    assert.equal(batches.length, 1);
+    assert.deepEqual(batches[0].map((s) => s.args), [["2027-01-15", "moi", 8, 0, 0]]); // 2 + 5 + 1 cartes demandées
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test("ventes shiny : prix entier, rareté connue, date plausible ; dépôt au jeton, lecture ouverte", async () => {
   const { cleanSale } = await import("../server/src/logic.js");
   const now = 1_800_000_000_000;
