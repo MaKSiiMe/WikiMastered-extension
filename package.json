@@ -5,7 +5,8 @@
   "description": "Extension de navigateur pour Wiki Masters : le prix moyen de chaque carte sur la page, et les outils de collection.",
   "scripts": {
     "test": "node --test",
-    "build": "node tools/build.js"
+    "build": "node tools/build.js",
+    "cws": "node tools/cws.js"
   },
   "license": "MIT"
 }

@@ -12,6 +12,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      CWS_READY: ${{ secrets.CWS_REFRESH_TOKEN != '' }} # le « if » d'une étape ne voit pas les secrets
     steps:
       - uses: actions/checkout@v7
       - name: Étiquette = version du manifeste
@@ -24,3 +26,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/*.zip --title "$GITHUB_REF_NAME" --generate-notes
+      # Envoi au Chrome Web Store et soumission à l'examen (tools/cws.js), seulement si les secrets CWS_* existent
+      # (store/README.md, « API »). Publiée automatiquement une fois acceptée.
+      - name: Chrome Web Store
+        env:
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
+        if: env.CWS_READY == 'true'
+        run: npm run cws -- release "dist/wikimastered-extension-${GITHUB_REF_NAME#v}-chrome.zip"

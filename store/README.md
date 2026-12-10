@@ -68,6 +68,29 @@ Le champ est petit (le texte d'un ami y a été coupé, l'extension est quand m�
 Extension non officielle pour le jeu wiki-masters.com (compte gratuit à créer sur le site). Connecté, ouvrir la page Marché ou Collection : un badge de prix apparaît sur chaque carte. L'icône de l'extension ouvre le panneau latéral (Collection, Filtres, Souhaits…). Rien n'agit sur le compte par défaut. Les fonctions qui agissent (ouverture des paquets, défausse, vente, enchère) : Réglages > Fonctionnalités > Fonctions avancées, cocher, accepter l'avertissement.
 ```
 
+### API : envoi et publication sans le tableau de bord
+
+`npm run cws -- status | upload <zip> | publish | release <zip>` (`tools/cws.js`, API v2 du Chrome Web Store). Avec les
+secrets ci-dessous dans GitHub, chaque étiquette `v*` envoie aussi l'archive `-chrome.zip` et la soumet à l'examen
+(publiée dès qu'elle est acceptée). Sans eux, l'étape est sautée. L'API ne donne ni statistiques ni avis : ceux-là
+restent dans le tableau de bord.
+
+Une fois, avec ton compte :
+
+1. Google Cloud Console : un projet, activer **Chrome Web Store API**, écran de consentement OAuth (type Externe, toi
+   comme utilisateur test), puis un **ID client OAuth** de type « Application de bureau ».
+2. Refresh token : ouvrir
+   `https://accounts.google.com/o/oauth2/auth?response_type=code&scope=https://www.googleapis.com/auth/chromewebstore&access_type=offline&prompt=consent&redirect_uri=http://localhost&client_id=<CLIENT_ID>`,
+   accepter, copier le `code=` de l'adresse de retour, puis
+   `curl https://oauth2.googleapis.com/token -d client_id=<CLIENT_ID> -d client_secret=<SECRET> -d code=<CODE> -d grant_type=authorization_code -d redirect_uri=http://localhost`
+   : la réponse contient `refresh_token`. Écran de consentement resté « En test » : le refresh token expire après
+   7 jours ; le passer « En production » (pas d'examen pour ce seul droit sur ton propre compte) pour qu'il dure.
+3. Tableau de bord : l'identifiant de l'éditeur (Publisher > Settings) et celui de l'extension (32 lettres).
+4. Secrets du dépôt : `gh secret set CWS_CLIENT_ID`, puis `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN`, `CWS_PUBLISHER_ID`,
+   `CWS_ITEM_ID` (chacun demande sa valeur, rien dans l'historique du terminal).
+
+En local, les mêmes noms dans l'environnement : `npm run cws -- status`.
+
 ## Firefox, addons.mozilla.org (#30)
 
 ### En une commande
