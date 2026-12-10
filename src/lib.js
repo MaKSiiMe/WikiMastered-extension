@@ -1466,6 +1466,26 @@ const WME = (() => {
     const on = firefox ? Boolean(cfg && cfg.on === true) : !(cfg && cfg.on === false);
     return url && on ? { url, token: String((cfg && cfg.token) || "").trim() } : null;
   }
+  // Cartes demandées au serveur commun depuis moins de SHARED_SEEN_MS, tous onglets et pages confondus : la réponse
+  // est déjà dans les prix gardés (relayés à tous les onglets), inutile de la redemander. Chaque page vue redemandait
+  // toutes ses cartes de plus de 6 h : la plus grosse part du quota de lectures du serveur.
+  const SHARED_SEEN_MS = 2 * 60e3;
+  /** seen : { id: [demandée (ms), âge maximal demandé (s)] }. -> { ask : ids à demander, seen : sans les périmées }. */
+  function sharedToAsk(seen, ids, maxAge, now = Date.now()) {
+    const kept = {};
+    for (const [id, entry] of Object.entries(seen || {})) {
+      if (Array.isArray(entry) && now - entry[0] < SHARED_SEEN_MS && now >= entry[0]) kept[id] = entry;
+    }
+    // Déjà demandée avec un âge au moins aussi large : la réponse couvrait celle-ci.
+    const ask = (ids || []).filter((id) => !(kept[id] && kept[id][1] >= maxAge));
+    return { ask, seen: kept };
+  }
+  /** -> seen avec ces ids notés comme demandés maintenant. */
+  function sharedAsked(seen, ids, maxAge, now = Date.now()) {
+    const out = { ...(seen || {}) };
+    for (const id of ids || []) out[id] = [now, maxAge];
+    return out;
+  }
   // Ventes shiny réelles reçues du serveur commun : { since, sales: { "carte|rareté": [[enchère, prix, fin]] } },
   // la plus récente d'abord, 5 au plus.
   /** items : [[enchère, carte, rareté, prix, fin (ms), dépôt]]. -> le livre à jour. */
@@ -1817,7 +1837,7 @@ const WME = (() => {
     return { star: [...star], tags: Object.fromEntries([...tags.values()].map((t) => [t.name, [...t.copies]])), notify: [...notify.values()] };
   }
 
-  return { cleanPackRules, packRuleMatches, packRulePlan, sniperDeals, cleanBidRule, autoBidPick, bidOutcome, ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, SHARED_URL, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, PRICE_BUCKETS, PRICE_PREFIX, PRICE_KEYS, priceBucket, splitPrices, mergePriceBucket, RELAY_KEYS, relayChanges, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
+  return { SHARED_SEEN_MS, sharedToAsk, sharedAsked, cleanPackRules, packRuleMatches, packRulePlan, sniperDeals, cleanBidRule, autoBidPick, bidOutcome, ruleSales, groupDays, dealProfit, encodeInterest, decodeInterest, balancedOffer, viewTrend, risingCards, advise, auctionAlerts, titleStatus, retitle, wishListings, LABS, labOn, SHARED_URL, sharedConfig, addShiny, shinyQuote, sellPlan, packStock, recordDeals, dealSummary, RARITIES, tagKey, describes, themeTargets, hierarchy, themeMatches, pickThemes, themesOf, gifFile, copiesByCard, animated, tagPlan, rank, norm, quotes, RECENT_WEEKS, MIN_SALES, reliable, currentWeek, weekStart, ownershipIn, SALES_LIMIT, historyFromSales, salesComplete, totalSales, ago, cardsIn, tradesIn, tradeBalance, emptyPullLog, addPull, settlePullPrices, pullBaseline, pullRecap, readBudget, PRICE_BUCKETS, PRICE_PREFIX, PRICE_KEYS, priceBucket, splitPrices, mergePriceBucket, RELAY_KEYS, relayChanges, auctionsIn, auctionPage, auctionDeal, minBid, sessionFromCookies, collectionSummary, filterCollection, friendRows, wishlistSummary, friendOwnersIn, wishOwners, myMarketIn, packCardsIn, discardPicks, bulkDiscardPicks, packState, addDailyValue, countSince, addLimitEvent, siteLimit, wb };
 })();
 
 if (typeof module !== "undefined") module.exports = WME;

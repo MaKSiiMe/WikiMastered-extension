@@ -825,3 +825,17 @@ test("relais du stockage : petites clés avec leur valeur, les autres par leur n
   assert.deepEqual(r.changes, { wmLabs: { newValue: { on: ["openPacks"] } }, "prices-v3:4": { newValue: { a: { at: 1 } } } });
   assert.deepEqual(r.touched.sort(), ["prices-v3:4", "wmCollection", "wmLabs"]);
 });
+
+test("cache partagé : une carte demandée depuis moins de 2 min n'est pas redemandée, sauf avec un âge plus large", () => {
+  const now = 1_800_000_000_000;
+  let seen = WME.sharedAsked({}, ["a", "b"], 21600, now);
+  assert.deepEqual(WME.sharedToAsk(seen, ["a", "b", "c"], 21600, now + 60e3).ask, ["c"]);
+  assert.deepEqual(WME.sharedToAsk(seen, ["a"], 3600, now + 60e3).ask, []); // âge plus court : déjà couvert
+  assert.deepEqual(WME.sharedToAsk(seen, ["a"], 7 * 86400, now + 60e3).ask, ["a"]); // âge plus large : redemandée
+  const later = WME.sharedToAsk(seen, ["a"], 21600, now + WME.SHARED_SEEN_MS);
+  assert.deepEqual(later.ask, ["a"]); // 2 min passées
+  assert.deepEqual(later.seen, {}); // et les vieilles entrées tombent
+  assert.deepEqual(WME.sharedToAsk({ x: "abîmé", y: [now + 3600e3, 21600] }, ["x", "y"], 21600, now).ask, ["x", "y"]);
+  seen = WME.sharedAsked(seen, ["a"], 7 * 86400, now + 1000);
+  assert.deepEqual(seen.a, [now + 1000, 7 * 86400]);
+});

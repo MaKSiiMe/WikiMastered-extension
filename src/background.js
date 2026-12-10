@@ -5,7 +5,8 @@
 // déposer demande un jeton, qui reste dans chrome.storage.local, propre à l'extension : le site ne le voit jamais.
 //
 // Messages reçus (chrome.runtime.sendMessage) :
-//   { type: "shared-get", ids, maxAge (s) }  -> { who, items: { id: { read_at, read_by, history } } }
+//   { type: "shared-get", ids, maxAge (s), force? } -> { who, items: { id: { read_at, read_by, history } }, skipped } : sans
+//                                              les cartes déjà demandées depuis moins de 2 min, sauf force (skipped : leur nombre)
 //   { type: "shared-put", items }            -> { who, stored, older, rejected }
 //   { type: "shared-changes", since (ms) }   -> { who, now, items: [[id, read_at]], more }
 //   { type: "shared-shiny", since (ms) }     -> { who, now, items: [[auction, card, rarity, price, ended_at, added_at]], more }
@@ -34,12 +35,38 @@ async function call(path, init = {}, needsToken = false) {
   }
 }
 
+// Cartes déjà demandées depuis moins de 2 min (WME.sharedToAsk) : pas redemandées, d'où qu'elles viennent (autre onglet,
+// page précédente). Gardées dans storage.session (vidé à la fermeture du navigateur), qui survit à l'arrêt du service
+// worker ; en mémoire si le navigateur ne l'a pas. Une file évite que deux onglets lisent et écrivent en même temps.
+const SEEN_KEY = "sharedSeen";
+const session = chrome.storage.session;
+let seenMemory = {};
+let seenQueue = Promise.resolve();
+const readSeen = async () => (session ? (await session.get(SEEN_KEY))[SEEN_KEY] || {} : seenMemory);
+const writeSeen = async (seen) => { if (session) await session.set({ [SEEN_KEY]: seen }); else seenMemory = seen; };
+
+function sharedGet(ids, maxAge, force = false) {
+  const step = seenQueue.then(async () => {
+    const { ask, seen } = WME.sharedToAsk(await readSeen(), force ? [] : ids, maxAge);
+    if (force) ask.push(...ids);
+    if (!ask.length) {
+      await writeSeen(seen);
+      return { items: {}, skipped: ids.length };
+    }
+    const reply = await call(`/v1/history?ids=${encodeURIComponent(ask.join(","))}&max_age=${maxAge}`);
+    // Une demande en échec n'est pas notée : elle sera refaite.
+    await writeSeen(reply.error ? seen : WME.sharedAsked(seen, ask, maxAge));
+    return { ...reply, skipped: ids.length - ask.length };
+  });
+  seenQueue = step.catch(() => {});
+  return step.catch((error) => ({ error: String((error && error.message) || error) }));
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   if (!message || typeof message.type !== "string" || !message.type.startsWith("shared-")) return undefined;
   let pending;
   if (message.type === "shared-get" && Array.isArray(message.ids) && message.ids.length) {
-    const ids = encodeURIComponent(message.ids.slice(0, 100).join(","));
-    pending = call(`/v1/history?ids=${ids}&max_age=${Math.floor(Number(message.maxAge) || 21600)}`);
+    pending = sharedGet(message.ids.slice(0, 100), Math.floor(Number(message.maxAge) || 21600), message.force === true);
   } else if (message.type === "shared-put" && Array.isArray(message.items) && message.items.length) {
     pending = call("/v1/history", { method: "POST", body: JSON.stringify({ items: message.items.slice(0, 100) }) }, true);
   } else if (message.type === "shared-changes") {
