@@ -87,7 +87,8 @@ Une fois, avec ton compte :
 3. Tableau de bord : l'identifiant de l'éditeur (Publisher > Settings) et celui de l'extension
    (`gincbhekpiknbjnffjeihlmefilabpeg`), puis `gh secret set CWS_PUBLISHER_ID` et `gh secret set CWS_ITEM_ID`.
 
-En local, les mêmes noms dans l'environnement : `npm run cws -- status`.
+Vérifier les secrets et le refresh token sans rien publier : `gh workflow run cws-status.yml` (état de l'extension
+sur le store). En local, les mêmes noms dans l'environnement : `npm run cws -- status`.
 
 ## Firefox, addons.mozilla.org (#30)
 
