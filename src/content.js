@@ -527,7 +527,8 @@
     if (!sharedOn) return 0;
     let taken = 0;
     for (let i = 0; i < ids.length; i += 100) {
-      const reply = await shared({ type: "shared-get", ids: ids.slice(i, i + 100), maxAge: PRICE_KEEP_MS / 1000 });
+      // force : ces cartes ont changé sur le serveur (syncShared), une demande récente ne couvre pas la nouvelle lecture.
+      const reply = await shared({ type: "shared-get", ids: ids.slice(i, i + 100), maxAge: PRICE_KEEP_MS / 1000, force: true });
       if (!noteShared(reply)) break;
       taken += applySharedItems(reply.items);
     }
