@@ -79,15 +79,13 @@ Une fois, avec ton compte :
 
 1. Google Cloud Console : un projet, activer **Chrome Web Store API**, écran de consentement OAuth (type Externe, toi
    comme utilisateur test), puis un **ID client OAuth** de type « Application de bureau ».
-2. Refresh token : ouvrir
-   `https://accounts.google.com/o/oauth2/auth?response_type=code&scope=https://www.googleapis.com/auth/chromewebstore&access_type=offline&prompt=consent&redirect_uri=http://localhost&client_id=<CLIENT_ID>`,
-   accepter, copier le `code=` de l'adresse de retour, puis
-   `curl https://oauth2.googleapis.com/token -d client_id=<CLIENT_ID> -d client_secret=<SECRET> -d code=<CODE> -d grant_type=authorization_code -d redirect_uri=http://localhost`
-   : la réponse contient `refresh_token`. Écran de consentement resté « En test » : le refresh token expire après
-   7 jours ; le passer « En production » (pas d'examen pour ce seul droit sur ton propre compte) pour qu'il dure.
-3. Tableau de bord : l'identifiant de l'éditeur (Publisher > Settings) et celui de l'extension (32 lettres).
-4. Secrets du dépôt : `gh secret set CWS_CLIENT_ID`, puis `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN`, `CWS_PUBLISHER_ID`,
-   `CWS_ITEM_ID` (chacun demande sa valeur, rien dans l'historique du terminal).
+2. Dans ton terminal, à la racine du dépôt : `npm run cws-auth`. Il demande l'ID et le secret du client, affiche
+   l'adresse d'autorisation, récupère seul le code au retour de Google (sinon, coller l'adresse complète de la page
+   d'erreur), l'échange et enregistre `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` et `CWS_REFRESH_TOKEN` dans les secrets
+   GitHub, sans rien afficher. Écran de consentement « En test » (toi dans les utilisateurs test) : le refresh token
+   expire après 7 jours, relancer `npm run cws-auth` avant une publication.
+3. Tableau de bord : l'identifiant de l'éditeur (Publisher > Settings) et celui de l'extension
+   (`gincbhekpiknbjnffjeihlmefilabpeg`), puis `gh secret set CWS_PUBLISHER_ID` et `gh secret set CWS_ITEM_ID`.
 
 En local, les mêmes noms dans l'environnement : `npm run cws -- status`.
 
