@@ -36,17 +36,49 @@ function tokens(env) {
   return tokensCache;
 }
 
-// Compteurs du jour, par participant : cartes demandées, servies depuis le cache, lectures déposées.
-function count(env, who, now, { asked = 0, served = 0, stored = 0 }) {
-  if (!who) return null; // lecture anonyme : aucune écriture en base
-  return env.DB.prepare(
+// Compteurs du jour, par participant : cartes demandées, servies depuis le cache, lectures déposées. Cumulés en mémoire
+// et écrits au plus une fois par STATS_FLUSH_MS et par instance du Worker : une ligne écrite par requête coûtait ~40 %
+// du quota d'écritures D1. Une instance arrêtée avant d'écrire perd ses dernières secondes de compteurs : sans gravité.
+// Une écriture refusée (quota D1 atteint) ne fait jamais échouer la requête : les compteurs attendent l'essai suivant.
+export const STATS_FLUSH_MS = 60e3;
+const statsPending = new Map(); // "jour\nparticipant" -> { asked, served, stored }
+let statsFlushedAt = 0;
+let statsFlushing = null;
+
+function count(env, ctx, who, now, { asked = 0, served = 0, stored = 0 }) {
+  if (!who) return; // lecture anonyme : aucune écriture en base
+  merge(day(now) + "\n" + who, { asked, served, stored });
+  if (now - statsFlushedAt < STATS_FLUSH_MS || statsFlushing) return;
+  statsFlushedAt = now;
+  const flush = flushStats(env);
+  if (ctx && ctx.waitUntil) ctx.waitUntil(flush);
+}
+
+function flushStats(env) {
+  if (statsFlushing) return statsFlushing;
+  if (!statsPending.size) return Promise.resolve();
+  const entries = [...statsPending];
+  statsPending.clear();
+  const upsert = env.DB.prepare(
     "INSERT INTO stats (day, who, asked, served, stored) VALUES (?1, ?2, ?3, ?4, ?5) " +
     "ON CONFLICT (day, who) DO UPDATE SET asked = asked + excluded.asked, served = served + excluded.served, " +
     "stored = stored + excluded.stored",
-  ).bind(day(now), who, asked, served, stored).run();
+  );
+  statsFlushing = env.DB.batch(entries.map(([key, s]) => upsert.bind(...key.split("\n"), s.asked, s.served, s.stored)))
+    .catch((error) => {
+      console.error("compteurs non écrits", error);
+      for (const [key, s] of entries) merge(key, s);
+    })
+    .finally(() => { statsFlushing = null; });
+  return statsFlushing;
 }
 
-async function getHistory(env, who, url, now) {
+function merge(key, s) {
+  const sum = statsPending.get(key) || { asked: 0, served: 0, stored: 0 };
+  statsPending.set(key, { asked: sum.asked + s.asked, served: sum.served + s.served, stored: sum.stored + s.stored });
+}
+
+async function getHistory(env, ctx, who, url, now) {
   const ids = parseIds(url.searchParams.get("ids"));
   if (!ids.length) return json({ error: "ids attendus (au plus " + MAX_IDS + ")" }, 400);
   const since = now - parseMaxAge(url.searchParams.get("max_age")) * 1000;
@@ -58,11 +90,11 @@ async function getHistory(env, who, url, now) {
   for (const row of results) {
     items[row.card_id] = { read_at: row.read_at, read_by: row.read_by, history: JSON.parse(row.body) };
   }
-  await count(env, who, now, { asked: ids.length, served: results.length });
+  count(env, ctx, who, now, { asked: ids.length, served: results.length });
   return json({ who, items });
 }
 
-async function postHistory(env, who, request, now) {
+async function postHistory(env, ctx, who, request, now) {
   let payload;
   try {
     payload = await request.json();
@@ -81,7 +113,7 @@ async function postHistory(env, who, request, now) {
     );
     const results = await env.DB.batch(items.map((i) => upsert.bind(i.id, i.readAt, who, i.body)));
     stored = results.reduce((sum, r) => sum + ((r.meta && r.meta.changes) || 0), 0);
-    await count(env, who, now, { stored });
+    count(env, ctx, who, now, { stored });
   }
   // stored : lectures gardées ; les autres valides étaient plus anciennes que celle du cache.
   return json({ who, stored, older: items.length - stored, rejected: raw.length - items.length });
@@ -154,6 +186,7 @@ async function getFeedback(env, url, now) {
 async function getStats(env, who, url, now) {
   const days = Math.min(90, Math.max(1, Math.floor(Number(url.searchParams.get("days")) || 7)));
   const from = day(now - (days - 1) * 86400e3);
+  await flushStats(env); // les compteurs de cette instance d'abord (les autres instances suivent dans la minute)
   const [{ results }, cards] = await Promise.all([
     env.DB.prepare("SELECT day, who, asked, served, stored FROM stats WHERE day >= ?1 ORDER BY day DESC, who")
       .bind(from).all(),
@@ -163,7 +196,7 @@ async function getStats(env, who, url, now) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     const authorization = request.headers.get("authorization");
@@ -178,8 +211,8 @@ export default {
     }
     const now = Date.now();
     try {
-      if (url.pathname === "/v1/history" && request.method === "GET") return await getHistory(env, who, url, now);
-      if (url.pathname === "/v1/history" && request.method === "POST") return await postHistory(env, who, request, now);
+      if (url.pathname === "/v1/history" && request.method === "GET") return await getHistory(env, ctx, who, url, now);
+      if (url.pathname === "/v1/history" && request.method === "POST") return await postHistory(env, ctx, who, request, now);
       if (url.pathname === "/v1/shiny" && request.method === "GET") return await getShiny(env, who, url, now);
       if (url.pathname === "/v1/shiny" && request.method === "POST") return await postShiny(env, who, request, now);
       if (url.pathname === "/v1/feedback" && request.method === "POST") return await postFeedback(env, request, now);

@@ -13,7 +13,8 @@ d'un participant de confiance ; les prix déposés ne sont pas vérifiés. L'adr
 ## Ce qui est gardé
 
 Pour chaque carte : la dernière réponse `price-history` (`computed_at`, `by_rarity`), sa date et le nom du participant
-qui l'a déposée. Plus des compteurs par jour et par participant (cartes demandées, servies, déposées). Rien d'autre : ni
+qui l'a déposée. Plus des compteurs par jour et par participant (cartes demandées, servies, déposées), cumulés en mémoire et écrits au
+plus une fois par minute et par instance du Worker (le quota gratuit de D1 est de 100 000 lignes écrites par jour). Rien d'autre : ni
 pseudo du site, ni cookie, ni collection. Et les retours que les joueurs écrivent dans l'extension (table `feedback`). Les lectures de plus de 30 jours sont effacées chaque nuit.
 
 ## Routes
